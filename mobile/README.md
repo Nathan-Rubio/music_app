@@ -27,6 +27,21 @@ npx eas-cli@latest build --platform android --profile preview
 When the build finishes, open the link it prints on your phone, download the APK and
 install it (allow "install unknown apps" when Android asks).
 
+## Shipping changes
+
+**JavaScript-only changes** (screens, features, styling) go out as an over-the-air update,
+which doesn't use a build:
+
+```bash
+npx eas-cli@latest update --channel preview --message "What changed"
+```
+
+The app downloads it the next time it opens with internet, and uses it from the launch after.
+
+**Native changes** (a new library with native code, permissions, icon, Expo upgrade) need a
+new build. Bump `version` and `android.versionCode` in `app.json` first, so old builds never
+receive updates meant for the new one, then run the build command above.
+
 ## Develop locally (needs Android Studio + a phone with USB debugging)
 
 ```bash

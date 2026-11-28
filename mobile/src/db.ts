@@ -1,0 +1,137 @@
+import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
+
+/**
+ * Local database (a file inside the app's private storage).
+ * Holds playlists and small settings like shuffle/repeat.
+ */
+
+export type Playlist = {
+  id: number;
+  name: string;
+  /** Track IDs in playlist order. */
+  trackIds: string[];
+};
+
+let dbPromise: Promise<SQLiteDatabase> | null = null;
+
+function getDb(): Promise<SQLiteDatabase> {
+  if (!dbPromise) dbPromise = openAndMigrate();
+  return dbPromise;
+}
+
+/**
+ * Each entry upgrades the database by one version. Never edit an entry once it
+ * has shipped; add a new one instead, so existing installs upgrade cleanly.
+ */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE playlist_tracks (
+    playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+    track_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (playlist_id, track_id)
+  );
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+];
+
+async function openAndMigrate(): Promise<SQLiteDatabase> {
+  const db = await openDatabaseAsync('music.db');
+  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  let version = row?.user_version ?? 0;
+  while (version < MIGRATIONS.length) {
+    const sql = MIGRATIONS[version];
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(sql);
+    });
+    version++;
+    await db.execAsync(`PRAGMA user_version = ${version}`);
+  }
+  return db;
+}
+
+// ---- Playlists ----
+
+export async function getPlaylists(): Promise<Playlist[]> {
+  const db = await getDb();
+  const lists = await db.getAllAsync<{ id: number; name: string }>(
+    'SELECT id, name FROM playlists ORDER BY name COLLATE NOCASE',
+  );
+  const rows = await db.getAllAsync<{ playlist_id: number; track_id: string }>(
+    'SELECT playlist_id, track_id FROM playlist_tracks ORDER BY playlist_id, position',
+  );
+  const byPlaylist = new Map<number, string[]>();
+  for (const r of rows) {
+    const ids = byPlaylist.get(r.playlist_id) ?? [];
+    ids.push(r.track_id);
+    byPlaylist.set(r.playlist_id, ids);
+  }
+  return lists.map((l) => ({ id: l.id, name: l.name, trackIds: byPlaylist.get(l.id) ?? [] }));
+}
+
+export async function createPlaylist(name: string): Promise<number> {
+  const db = await getDb();
+  const result = await db.runAsync(
+    'INSERT INTO playlists (name, created_at) VALUES (?, ?)',
+    name,
+    Date.now(),
+  );
+  return result.lastInsertRowId;
+}
+
+export async function renamePlaylist(id: number, name: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('UPDATE playlists SET name = ? WHERE id = ?', name, id);
+}
+
+export async function deletePlaylist(id: number): Promise<void> {
+  const db = await getDb();
+  await db.runAsync('DELETE FROM playlists WHERE id = ?', id);
+}
+
+/** Adds a song at the end of the playlist. Does nothing if it's already there. */
+export async function addTrackToPlaylist(playlistId: number, trackId: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position)
+     VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?))`,
+    playlistId,
+    trackId,
+    playlistId,
+  );
+}
+
+export async function removeTrackFromPlaylist(playlistId: number, trackId: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?',
+    playlistId,
+    trackId,
+  );
+}
+
+// ---- Settings ----
+
+export async function getSetting(key: string): Promise<string | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ value: string }>('SELECT value FROM settings WHERE key = ?', key);
+  return row?.value ?? null;
+}
+
+export async function setSetting(key: string, value: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    key,
+    value,
+  );
+}
