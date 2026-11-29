@@ -14,7 +14,7 @@ type Step = 'menu' | 'pickPlaylist' | 'newPlaylist' | null;
  * and render `menu.element` once in the screen.
  */
 export function useTrackMenu() {
-  const { playlists, addTrack, create } = usePlaylists();
+  const { playlists, addTrack, create, isFavorite, toggleFavorite } = usePlaylists();
   const [track, setTrack] = useState<Track | null>(null);
   const [extra, setExtra] = useState<SheetOption[]>([]);
   const [step, setStep] = useState<Step>(null);
@@ -32,13 +32,25 @@ export function useTrackMenu() {
     toast(`Added to ${playlistName}`);
   };
 
+  const toggleFavoriteWithToast = async (trackId: string) => {
+    const added = await toggleFavorite(trackId);
+    toast(added ? 'Added to Favorites' : 'Removed from Favorites');
+  };
+
   const element = (
     <>
       <OptionsSheet
         visible={step === 'menu'}
         title={track?.title}
         onClose={close}
-        options={[{ label: 'Add to playlist…', onPress: () => setStep('pickPlaylist') }, ...extra]}
+        options={[
+          {
+            label: track && isFavorite(track.id) ? '♡  Remove from Favorites' : '♥  Add to Favorites',
+            onPress: () => track && toggleFavoriteWithToast(track.id),
+          },
+          { label: '＋  Add to playlist…', onPress: () => setStep('pickPlaylist') },
+          ...extra,
+        ]}
       />
       <OptionsSheet
         visible={step === 'pickPlaylist'}
@@ -46,7 +58,9 @@ export function useTrackMenu() {
         onClose={close}
         options={[
           { label: '＋  New playlist…', onPress: () => setStep('newPlaylist') },
-          ...playlists.map((p) => ({ label: p.name, onPress: () => addTo(p.id, p.name) })),
+          ...playlists
+            .filter((p) => p.systemKey == null)
+            .map((p) => ({ label: p.name, onPress: () => addTo(p.id, p.name) })),
         ]}
       />
       <TextPrompt

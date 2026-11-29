@@ -1,30 +1,47 @@
-import { useCallback } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePlayer } from '../player/PlayerContext';
+import { usePlaylists } from '../playlists';
 import { ROW_HEIGHT, TrackRow } from '../components/TrackRow';
 import { useTrackMenu } from '../components/TrackMenu';
 import { ListHeader, PillButton } from './shared';
 import { colors } from '../theme';
+import type { Track } from '../library';
 
 const KEY = 'all';
 const LABEL = 'All songs';
 
 export function SongsScreen() {
   const { tracks, scanning, scanError, rescan, currentTrack, playFrom, shufflePlay } = usePlayer();
+  const { isFavorite } = usePlaylists();
   const menu = useTrackMenu();
+  const [query, setQuery] = useState('');
+  // Filtering a big library on every keystroke can lag; this lets typing stay smooth.
+  const deferredQuery = useDeferredValue(query);
+
+  const results = useMemo(() => {
+    const q = normalize(deferredQuery.trim());
+    if (!q) return tracks;
+    return tracks.filter((t) => normalize(t.title).includes(q));
+  }, [tracks, deferredQuery]);
+
+  // Tapping a song plays the whole library from that song, even from search results,
+  // so music keeps going after it.
+  const indexInLibrary = useMemo(() => new Map(tracks.map((t, i) => [t.id, i])), [tracks]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: (typeof tracks)[number]; index: number }) => (
+    ({ item }: { item: Track }) => (
       <TrackRow
         track={item}
         active={item.id === currentTrack?.id}
-        onPress={() => playFrom(tracks, index, KEY, LABEL)}
+        favorite={isFavorite(item.id)}
+        onPress={() => playFrom(tracks, indexInLibrary.get(item.id) ?? 0, KEY, LABEL)}
         onMore={() => menu.open(item)}
       />
     ),
-    // menu.open is recreated each render but only reads state setters.
+    // menu.open only calls state setters, so a stale copy is fine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tracks, currentTrack?.id, playFrom],
+    [tracks, indexInLibrary, currentTrack?.id, playFrom, isFavorite],
   );
 
   if (scanError) {
@@ -56,33 +73,80 @@ export function SongsScreen() {
     );
   }
 
+  const searching = deferredQuery.trim().length > 0;
+
   return (
     <>
+      <View style={styles.searchBox}>
+        <Text style={styles.searchIcon}>⌕</Text>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search songs"
+          placeholderTextColor={colors.muted}
+          style={styles.searchInput}
+          returnKeyType="search"
+          autoCorrect={false}
+        />
+        {query.length > 0 && (
+          <Pressable onPress={() => setQuery('')} hitSlop={10}>
+            <Text style={styles.clear}>✕</Text>
+          </Pressable>
+        )}
+      </View>
       <FlatList
-        data={tracks}
+        data={results}
         keyExtractor={(t) => t.id}
         renderItem={renderItem}
         getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
         initialNumToRender={15}
         windowSize={9}
-        onRefresh={rescan}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        onRefresh={searching ? undefined : rescan}
         refreshing={scanning}
         ListHeaderComponent={
-          <ListHeader
-            caption={`${tracks.length} songs · pull down to rescan`}
-            actions={[
-              { label: '▶  Play', onPress: () => playFrom(tracks, 0, KEY, LABEL) },
-              { label: 'Shuffle', onPress: () => shufflePlay(tracks, KEY, LABEL) },
-            ]}
-          />
+          searching ? (
+            <Text style={styles.caption}>
+              {results.length} {results.length === 1 ? 'result' : 'results'}
+            </Text>
+          ) : (
+            <ListHeader
+              caption={`${tracks.length} songs · pull down to rescan`}
+              actions={[
+                { label: '▶  Play', onPress: () => playFrom(tracks, 0, KEY, LABEL) },
+                { label: 'Shuffle', onPress: () => shufflePlay(tracks, KEY, LABEL) },
+              ]}
+            />
+          )
         }
+        ListEmptyComponent={searching ? <Text style={styles.body}>No songs match "{query.trim()}".</Text> : undefined}
       />
       {menu.element}
     </>
   );
 }
 
+/** Lowercase and strip accents, so "cafe" finds "Café". */
+function normalize(text: string): string {
+  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 },
-  body: { color: colors.muted, fontSize: 15, textAlign: 'center', lineHeight: 22 },
+  body: { color: colors.muted, fontSize: 15, textAlign: 'center', lineHeight: 22, padding: 32 },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  searchIcon: { color: colors.muted, fontSize: 18 },
+  searchInput: { flex: 1, color: colors.text, fontSize: 15, paddingVertical: 10 },
+  clear: { color: colors.muted, fontSize: 16, paddingHorizontal: 4 },
+  caption: { color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingBottom: 8 },
 });

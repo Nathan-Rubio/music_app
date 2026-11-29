@@ -8,6 +8,8 @@ import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 export type Playlist = {
   id: number;
   name: string;
+  /** Set for built-in playlists that can't be renamed or deleted, e.g. "favorites". */
+  systemKey: string | null;
   /** Track IDs in playlist order. */
   trackIds: string[];
 };
@@ -41,6 +43,11 @@ const MIGRATIONS: string[] = [
     value TEXT NOT NULL
   );
   `,
+  // v2: built-in Favorites playlist.
+  `
+  ALTER TABLE playlists ADD COLUMN system_key TEXT;
+  INSERT INTO playlists (name, created_at, system_key) VALUES ('Favorites', 0, 'favorites');
+  `,
 ];
 
 async function openAndMigrate(): Promise<SQLiteDatabase> {
@@ -50,11 +57,14 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
   let version = row?.user_version ?? 0;
   while (version < MIGRATIONS.length) {
     const sql = MIGRATIONS[version];
+    const target = version + 1;
+    // The version bump is inside the same transaction, so a migration either
+    // fully applies or not at all (e.g. if the app is killed halfway).
     await db.withTransactionAsync(async () => {
       await db.execAsync(sql);
+      await db.execAsync(`PRAGMA user_version = ${target}`);
     });
-    version++;
-    await db.execAsync(`PRAGMA user_version = ${version}`);
+    version = target;
   }
   return db;
 }
@@ -63,8 +73,9 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
 
 export async function getPlaylists(): Promise<Playlist[]> {
   const db = await getDb();
-  const lists = await db.getAllAsync<{ id: number; name: string }>(
-    'SELECT id, name FROM playlists ORDER BY name COLLATE NOCASE',
+  // Built-in playlists first, then the rest alphabetically.
+  const lists = await db.getAllAsync<{ id: number; name: string; system_key: string | null }>(
+    'SELECT id, name, system_key FROM playlists ORDER BY system_key IS NULL, name COLLATE NOCASE',
   );
   const rows = await db.getAllAsync<{ playlist_id: number; track_id: string }>(
     'SELECT playlist_id, track_id FROM playlist_tracks ORDER BY playlist_id, position',
@@ -75,7 +86,12 @@ export async function getPlaylists(): Promise<Playlist[]> {
     ids.push(r.track_id);
     byPlaylist.set(r.playlist_id, ids);
   }
-  return lists.map((l) => ({ id: l.id, name: l.name, trackIds: byPlaylist.get(l.id) ?? [] }));
+  return lists.map((l) => ({
+    id: l.id,
+    name: l.name,
+    systemKey: l.system_key,
+    trackIds: byPlaylist.get(l.id) ?? [],
+  }));
 }
 
 export async function createPlaylist(name: string): Promise<number> {
@@ -117,6 +133,21 @@ export async function removeTrackFromPlaylist(playlistId: number, trackId: strin
     playlistId,
     trackId,
   );
+}
+
+/** Saves a new song order for a playlist. `trackIds` must be the full list. */
+export async function reorderPlaylist(playlistId: number, trackIds: string[]): Promise<void> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (let i = 0; i < trackIds.length; i++) {
+      await db.runAsync(
+        'UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND track_id = ?',
+        i,
+        playlistId,
+        trackIds[i],
+      );
+    }
+  });
 }
 
 // ---- Settings ----

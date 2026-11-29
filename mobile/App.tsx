@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { usePermissions } from 'expo-media-library';
 import { PlayerProvider } from './src/player/PlayerContext';
 import { PlaylistsProvider } from './src/playlists';
@@ -11,16 +12,20 @@ import { PlaylistDetailScreen } from './src/screens/PlaylistDetailScreen';
 import { MiniPlayer } from './src/components/MiniPlayer';
 import { FullPlayer } from './src/components/FullPlayer';
 import { PillButton } from './src/screens/shared';
+import { UpdateNotices } from './src/components/UpdateNotices';
 import { colors } from './src/theme';
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <StatusBar style="light" />
-      <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-        <PermissionGate />
-      </SafeAreaView>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <StatusBar style="light" />
+        <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+          <PermissionGate />
+        </SafeAreaView>
+        <UpdateNotices />
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

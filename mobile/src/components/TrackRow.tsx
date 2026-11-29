@@ -7,6 +7,7 @@ import { Artwork } from './Artwork';
 type Props = {
   track: Track;
   active: boolean;
+  favorite: boolean;
   onPress: () => void;
   onMore: () => void;
 };
@@ -14,7 +15,7 @@ type Props = {
 export const ROW_HEIGHT = 64;
 
 /** One song in a list: cover, title, artist, length, and a "⋯" menu button. */
-export const TrackRow = memo(function TrackRow({ track, active, onPress, onMore }: Props) {
+export const TrackRow = memo(function TrackRow({ track, active, favorite, onPress, onMore }: Props) {
   return (
     <Pressable
       onPress={onPress}
@@ -23,9 +24,12 @@ export const TrackRow = memo(function TrackRow({ track, active, onPress, onMore 
     >
       <Artwork uri={track.uri} size={44} />
       <View style={styles.text}>
-        <Text style={[styles.title, active && { color: colors.accent }]} numberOfLines={1}>
-          {track.title}
-        </Text>
+        <View style={styles.titleLine}>
+          <Text style={[styles.title, active && { color: colors.accent }]} numberOfLines={1}>
+            {track.title}
+          </Text>
+          {favorite && <Text style={styles.heart}>♥</Text>}
+        </View>
         <Text style={styles.subtitle} numberOfLines={1}>
           {subtitleFor(track)}
           {track.durationMs != null ? `  ·  ${formatTime(track.durationMs / 1000)}` : ''}
@@ -47,7 +51,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   text: { flex: 1 },
-  title: { color: colors.text, fontSize: 15 },
+  titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  title: { flexShrink: 1, color: colors.text, fontSize: 15 },
+  heart: { color: colors.accent, fontSize: 13 },
   subtitle: { color: colors.muted, fontSize: 13, marginTop: 2 },
   more: { width: 44, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   moreText: { color: colors.muted, fontSize: 20 },

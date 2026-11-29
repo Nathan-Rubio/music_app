@@ -45,21 +45,26 @@ export function PlaylistsScreen({ onOpen }: { onOpen: (id: number) => void }) {
           return (
             <Pressable
               onPress={() => onOpen(item.id)}
-              onLongPress={() => setMenuFor(item)}
+              onLongPress={item.systemKey ? undefined : () => setMenuFor(item)}
               style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}
             >
               <Artwork uri={firstUri} size={52} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={1}>
+                  {item.systemKey === 'favorites' ? '♥ ' : ''}
                   {item.name}
                 </Text>
                 <Text style={styles.count}>
                   {count} {count === 1 ? 'song' : 'songs'}
                 </Text>
               </View>
-              <Pressable onPress={() => setMenuFor(item)} hitSlop={12} style={styles.more}>
-                <Text style={styles.moreText}>⋮</Text>
-              </Pressable>
+              {item.systemKey ? (
+                <View style={styles.more} />
+              ) : (
+                <Pressable onPress={() => setMenuFor(item)} hitSlop={12} style={styles.more}>
+                  <Text style={styles.moreText}>⋮</Text>
+                </Pressable>
+              )}
             </Pressable>
           );
         }}
