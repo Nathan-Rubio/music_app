@@ -4,6 +4,10 @@
  */
 export const CHANGELOG: { title: string; notes: string[] }[] = [
   {
+    title: 'Swipe up to open the player',
+    notes: ['Swipe up on the bar at the bottom to open the full-screen player'],
+  },
+  {
     title: 'Favorites, search & more',
     notes: [
       'Search your songs by title',
