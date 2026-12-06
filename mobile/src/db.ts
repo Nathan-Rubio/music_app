@@ -48,6 +48,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE playlists ADD COLUMN system_key TEXT;
   INSERT INTO playlists (name, created_at, system_key) VALUES ('Favorites', 0, 'favorites');
   `,
+  // v3: songs the user chose to hide from the library.
+  `
+  CREATE TABLE hidden_tracks (
+    track_id TEXT PRIMARY KEY,
+    hidden_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 async function openAndMigrate(): Promise<SQLiteDatabase> {
@@ -148,6 +155,29 @@ export async function reorderPlaylist(playlistId: number, trackIds: string[]): P
       );
     }
   });
+}
+
+// ---- Hidden songs ----
+
+export async function getHiddenTrackIds(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ track_id: string }>(
+    'SELECT track_id FROM hidden_tracks ORDER BY hidden_at DESC',
+  );
+  return rows.map((r) => r.track_id);
+}
+
+export async function setTrackHidden(trackId: string, hidden: boolean): Promise<void> {
+  const db = await getDb();
+  if (hidden) {
+    await db.runAsync(
+      'INSERT OR REPLACE INTO hidden_tracks (track_id, hidden_at) VALUES (?, ?)',
+      trackId,
+      Date.now(),
+    );
+  } else {
+    await db.runAsync('DELETE FROM hidden_tracks WHERE track_id = ?', trackId);
+  }
 }
 
 // ---- Settings ----

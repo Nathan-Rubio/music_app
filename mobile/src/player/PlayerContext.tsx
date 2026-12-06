@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import {
   createAudioPlaylist,
   setAudioModeAsync,
@@ -6,14 +7,19 @@ import {
   type AudioPlaylistLoopMode,
 } from 'expo-audio';
 import { scanMusic, shuffled, type Track } from '../library';
-import { getSetting, setSetting } from '../db';
+import { getHiddenTrackIds, getSetting, setSetting, setTrackHidden } from '../db';
 import { getArtwork } from '../artwork';
 
 export type RepeatMode = 'all' | 'one' | 'off';
 
 type PlayerContextValue = {
   // Library
+  /** Songs shown in the app (hidden songs excluded). */
   tracks: Track[];
+  /** Songs the user hid, most recently hidden first. */
+  hiddenTracks: Track[];
+  hideTrack: (trackId: string) => Promise<void>;
+  unhideTrack: (trackId: string) => Promise<void>;
   scanning: boolean;
   scanError: string | null;
   rescan: () => Promise<void>;
@@ -64,25 +70,52 @@ const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { all: 'one', one: 'off', of
  */
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // ---- Library ----
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [allTracks, setAllTracks] = useState<Track[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[] | null>(null);
   const [scanning, setScanning] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
+  /** True once the first scan has finished (successfully or not). */
+  const [scannedOnce, setScannedOnce] = useState(false);
 
   const rescan = useCallback(async () => {
     setScanning(true);
     setScanError(null);
     try {
-      setTracks(await scanMusic());
+      setAllTracks(await scanMusic());
     } catch (e) {
       setScanError(e instanceof Error ? e.message : String(e));
     } finally {
       setScanning(false);
+      setScannedOnce(true);
     }
   }, []);
 
   useEffect(() => {
     rescan();
+    getHiddenTrackIds()
+      .then(setHiddenIds)
+      .catch((e) => {
+        console.warn('Failed to load hidden songs', e);
+        setHiddenIds([]);
+      });
   }, [rescan]);
+
+  const hiddenSet = useMemo(() => new Set(hiddenIds ?? []), [hiddenIds]);
+  const tracks = useMemo(() => allTracks.filter((t) => !hiddenSet.has(t.id)), [allTracks, hiddenSet]);
+  const hiddenTracks = useMemo(() => {
+    const byId = new Map(allTracks.map((t) => [t.id, t]));
+    return (hiddenIds ?? []).map((id) => byId.get(id)).filter((t): t is Track => t != null);
+  }, [allTracks, hiddenIds]);
+
+  const hideTrack = useCallback(async (trackId: string) => {
+    await setTrackHidden(trackId, true);
+    setHiddenIds((ids) => [trackId, ...(ids ?? []).filter((id) => id !== trackId)]);
+  }, []);
+
+  const unhideTrack = useCallback(async (trackId: string) => {
+    await setTrackHidden(trackId, false);
+    setHiddenIds((ids) => (ids ?? []).filter((id) => id !== trackId));
+  }, []);
 
   // ---- Settings ----
   const [shuffle, setShuffle] = useState(false);
@@ -123,20 +156,35 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const playlistRef = useRef(playlist);
   const queueRef = useRef(queue);
   const currentIndexRef = useRef(currentIndex);
-  /** The source list in its original (unshuffled) order, and its key. */
+  /** The source list in its original (unshuffled) order, its key and label. */
   const contextRef = useRef<{ key: string; tracks: Track[] } | null>(null);
+  const queueLabelRef = useRef<string | null>(null);
+  /** ID of the playlist that currently owns the lock screen / notification. */
+  const lockOwnerRef = useRef<string | null>(null);
+  /**
+   * Position of a restored queue until you interact with it. The player reports
+   * 0 until it has loaded, and saving that would lose your place.
+   */
+  const restoredSecondsRef = useRef<number | null>(null);
   playlistRef.current = playlist;
   queueRef.current = queue;
   currentIndexRef.current = currentIndex;
+  queueLabelRef.current = queueLabel;
 
   // Release the native player when the app closes.
   useEffect(() => () => playlistRef.current.release(), []);
 
   /** Replace the native playlist with `order`, starting at `index`. */
   const loadQueue = useCallback(
-    (order: Track[], index: number, options: { seconds?: number; autoplay?: boolean } = {}) => {
+    (
+      order: Track[],
+      index: number,
+      options: { seconds?: number; autoplay?: boolean; activateLockScreen?: boolean } = {},
+    ) => {
       const old = playlistRef.current;
       old.pause();
+      const isRestore = options.autoplay === false && options.activateLockScreen === false;
+      restoredSecondsRef.current = isRestore ? options.seconds ?? 0 : null;
 
       const next = createAudioPlaylist({
         sources: order.map((t) => t.uri),
@@ -151,7 +199,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // whichever playlist the service currently shows. On Android this also
       // keeps the foreground service running, which background playback needs.
       old.clearLockScreenControls();
-      next.setActiveForLockScreen(true, metadataFor(order[index]), LOCK_SCREEN_OPTIONS);
+      lockOwnerRef.current = null;
+      if (options.activateLockScreen !== false) {
+        next.setActiveForLockScreen(true, metadataFor(order[index]), LOCK_SCREEN_OPTIONS);
+        lockOwnerRef.current = next.id;
+      }
       old.destroy();
       // Free the old native player once the UI has switched to the new one.
       setTimeout(() => old.release(), 1000);
@@ -162,10 +214,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setPlaylist(next);
       setQueue(order);
       setCurrentIndex(index);
-      showArtworkOnLockScreen(next, order[index], () => queueRef.current[currentIndexRef.current ?? -1]);
+      if (lockOwnerRef.current === next.id) {
+        showArtworkOnLockScreen(next, order[index], () => queueRef.current[currentIndexRef.current ?? -1]);
+      }
     },
     [],
   );
+
+  /**
+   * Make sure the current playlist owns the notification before playing. A
+   * restored (not yet played) queue doesn't, so it doesn't show a notification
+   * until you press play.
+   */
+  const ensureLockScreen = useCallback(() => {
+    restoredSecondsRef.current = null;
+    const p = playlistRef.current;
+    if (lockOwnerRef.current === p.id) return;
+    const track = queueRef.current[currentIndexRef.current ?? -1];
+    if (!track) return;
+    p.setActiveForLockScreen(true, metadataFor(track), LOCK_SCREEN_OPTIONS);
+    lockOwnerRef.current = p.id;
+    showArtworkOnLockScreen(p, track, () => queueRef.current[currentIndexRef.current ?? -1]);
+  }, []);
 
   // Follow song changes made outside our buttons (song ended, lock screen,
   // headphones) and update the lock screen info.
@@ -174,7 +244,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       currentIndexRef.current = index;
       setCurrentIndex(index);
       const track = queueRef.current[index];
-      if (track) {
+      saveResumeRef.current();
+      if (track && lockOwnerRef.current === playlist.id) {
         playlist.updateLockScreenMetadata(metadataFor(track));
         showArtworkOnLockScreen(playlist, track, () => queueRef.current[currentIndexRef.current ?? -1]);
       }
@@ -202,6 +273,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           const p = playlistRef.current;
           p.skipTo(index);
           p.play();
+          ensureLockScreen();
           currentIndexRef.current = index;
           setCurrentIndex(index);
           return;
@@ -215,7 +287,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         loadQueue(context, startIndex);
       }
     },
-    [loadQueue],
+    [loadQueue, ensureLockScreen],
   );
 
   const shufflePlay = useCallback(
@@ -233,19 +305,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const togglePlay = useCallback(() => {
     const p = playlistRef.current;
-    if (p.playing) p.pause();
-    else p.play();
+    if (p.playing) {
+      p.pause();
+      saveResumeRef.current();
+    } else {
+      ensureLockScreen();
+      p.play();
+    }
+  }, [ensureLockScreen]);
+
+  const next = useCallback(() => {
+    restoredSecondsRef.current = null;
+    playlistRef.current.next();
   }, []);
 
-  const next = useCallback(() => playlistRef.current.next(), []);
-
   const previous = useCallback(() => {
+    restoredSecondsRef.current = null;
     const p = playlistRef.current;
     if (p.currentTime > 3) p.seekTo(0).catch(() => {});
     else p.previous();
   }, []);
 
   const seekTo = useCallback((seconds: number) => {
+    restoredSecondsRef.current = null;
     playlistRef.current.seekTo(seconds).catch(() => {});
   }, []);
 
@@ -262,7 +344,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (!context || !current) return;
 
     const p = playlistRef.current;
-    const position = { seconds: p.currentTime, autoplay: p.playing };
+    const position = { seconds: restoredSecondsRef.current ?? p.currentTime, autoplay: p.playing };
     if (enabled) {
       loadQueue([current, ...shuffled(context.tracks.filter((t) => t.id !== current.id))], 0, position);
     } else {
@@ -279,11 +361,88 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setSetting('repeat', mode).catch(() => {});
   }, []);
 
+  // ---- Resume where you left off ----
+  // The queue, current song and position are saved to the database while you
+  // listen, and restored (paused) the next time the app starts.
+  const restoredRef = useRef(false);
+
+  const saveResume = useCallback(() => {
+    if (!restoredRef.current) return; // don't overwrite the saved state before restoring it
+    const index = currentIndexRef.current;
+    const order = queueRef.current;
+    if (index == null || order.length === 0) return;
+    const state: ResumeState = {
+      queueIds: order.map((t) => t.id),
+      index,
+      seconds: restoredSecondsRef.current ?? (playlistRef.current.currentTime || 0),
+      label: queueLabelRef.current,
+      contextKey: contextRef.current?.key ?? null,
+      contextIds: contextRef.current?.tracks.map((t) => t.id) ?? null,
+    };
+    setSetting(RESUME_KEY, JSON.stringify(state)).catch(() => {});
+  }, []);
+  const saveResumeRef = useRef(saveResume);
+  saveResumeRef.current = saveResume;
+
+  // Restore once, after the first scan and the hidden-songs list have loaded.
+  useEffect(() => {
+    if (restoredRef.current || !scannedOnce || hiddenIds == null) return;
+    restoredRef.current = true;
+    (async () => {
+      try {
+        const raw = await getSetting(RESUME_KEY);
+        if (!raw || queueRef.current.length > 0) return; // nothing saved, or already playing
+        const saved = JSON.parse(raw) as ResumeState;
+        const byId = new Map(tracks.map((t) => [t.id, t]));
+        const pick = (ids: string[]) => ids.map((id) => byId.get(id)).filter((t): t is Track => t != null);
+
+        const order = pick(saved.queueIds);
+        if (order.length === 0) return;
+        const savedCurrentId = saved.queueIds[saved.index];
+        const found = order.findIndex((t) => t.id === savedCurrentId);
+        // If the song was deleted or hidden, start the queue from the top.
+        const index = found >= 0 ? found : 0;
+        const seconds = found >= 0 ? saved.seconds : 0;
+
+        if (saved.contextKey && saved.contextIds) {
+          contextRef.current = { key: saved.contextKey, tracks: pick(saved.contextIds) };
+        }
+        setQueueLabel(saved.label);
+        loadQueue(order, index, { seconds, autoplay: false, activateLockScreen: false });
+      } catch (e) {
+        console.warn('Failed to restore last session', e);
+      }
+    })();
+  }, [scannedOnce, hiddenIds, tracks, loadQueue]);
+
+  // Save the position every few seconds while playing, and when the app goes
+  // to the background (Android may close it later without warning).
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (playlistRef.current.playing) saveResumeRef.current();
+    }, 5000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') saveResumeRef.current();
+    });
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+    };
+  }, []);
+
+  // Save right away when a new queue starts or the order changes.
+  useEffect(() => {
+    saveResumeRef.current();
+  }, [queue]);
+
   const currentTrack = currentIndex != null ? queue[currentIndex] ?? null : null;
 
   const value = useMemo<PlayerContextValue>(
     () => ({
       tracks,
+      hiddenTracks,
+      hideTrack,
+      unhideTrack,
       scanning,
       scanError,
       rescan,
@@ -303,7 +462,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       cycleRepeat,
     }),
     [
-      tracks, scanning, scanError, rescan, playlist, queue, currentTrack, queueLabel, shuffle, repeat,
+      tracks, hiddenTracks, hideTrack, unhideTrack, scanning, scanError, rescan, playlist, queue, currentTrack, queueLabel, shuffle, repeat,
       playFrom, shufflePlay, togglePlay, next, previous, seekTo, toggleShuffle, cycleRepeat,
     ],
   );
@@ -316,6 +475,17 @@ export function usePlayer(): PlayerContextValue {
   if (!value) throw new Error('usePlayer must be used inside <PlayerProvider>');
   return value;
 }
+
+const RESUME_KEY = 'resume';
+
+type ResumeState = {
+  queueIds: string[];
+  index: number;
+  seconds: number;
+  label: string | null;
+  contextKey: string | null;
+  contextIds: string[] | null;
+};
 
 function metadataFor(track: Track | undefined) {
   if (!track) return {};

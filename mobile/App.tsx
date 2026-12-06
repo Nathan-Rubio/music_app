@@ -4,11 +4,13 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { usePermissions } from 'expo-media-library';
-import { PlayerProvider } from './src/player/PlayerContext';
+import { PlayerProvider, usePlayer } from './src/player/PlayerContext';
 import { PlaylistsProvider } from './src/playlists';
 import { SongsScreen } from './src/screens/SongsScreen';
 import { PlaylistsScreen } from './src/screens/PlaylistsScreen';
 import { PlaylistDetailScreen } from './src/screens/PlaylistDetailScreen';
+import { HiddenSongsScreen } from './src/screens/HiddenSongsScreen';
+import { OptionsSheet } from './src/components/Sheet';
 import { MiniPlayer } from './src/components/MiniPlayer';
 import { FullPlayer } from './src/components/FullPlayer';
 import { PillButton } from './src/screens/shared';
@@ -74,11 +76,19 @@ function Main() {
   const [tab, setTab] = useState<Tab>('songs');
   const [openPlaylistId, setOpenPlaylistId] = useState<number | null>(null);
   const [playerOpen, setPlayerOpen] = useState(false);
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { hiddenTracks, rescan } = usePlayer();
+  const onMainScreen = openPlaylistId == null && !hiddenOpen;
 
-  // Android back button: leave an open playlist before leaving the app.
+  // Android back button: leave an open screen before leaving the app.
   // (The full-screen player is a Modal and handles back by itself.)
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (hiddenOpen) {
+        setHiddenOpen(false);
+        return true;
+      }
       if (openPlaylistId != null) {
         setOpenPlaylistId(null);
         return true;
@@ -90,24 +100,44 @@ function Main() {
       return false;
     });
     return () => sub.remove();
-  }, [openPlaylistId, tab]);
+  }, [openPlaylistId, hiddenOpen, tab]);
 
   return (
     <View style={styles.screen}>
-      {openPlaylistId == null && (
+      {onMainScreen && (
         <View style={styles.tabs}>
           <TabButton label="Songs" active={tab === 'songs'} onPress={() => setTab('songs')} />
           <TabButton label="Playlists" active={tab === 'playlists'} onPress={() => setTab('playlists')} />
+          <View style={{ flex: 1 }} />
+          <Pressable onPress={() => setMenuOpen(true)} hitSlop={12} style={styles.menuButton}>
+            <Text style={styles.menuIcon}>⋮</Text>
+          </Pressable>
         </View>
       )}
 
       <View style={{ flex: 1 }}>
-        {tab === 'songs' && openPlaylistId == null && <SongsScreen />}
-        {tab === 'playlists' && openPlaylistId == null && <PlaylistsScreen onOpen={setOpenPlaylistId} />}
-        {openPlaylistId != null && (
+        {hiddenOpen ? (
+          <HiddenSongsScreen onBack={() => setHiddenOpen(false)} />
+        ) : openPlaylistId != null ? (
           <PlaylistDetailScreen playlistId={openPlaylistId} onBack={() => setOpenPlaylistId(null)} />
+        ) : tab === 'songs' ? (
+          <SongsScreen />
+        ) : (
+          <PlaylistsScreen onOpen={setOpenPlaylistId} />
         )}
       </View>
+
+      <OptionsSheet
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        options={[
+          {
+            label: `Hidden songs${hiddenTracks.length > 0 ? ` (${hiddenTracks.length})` : ''}`,
+            onPress: () => setHiddenOpen(true),
+          },
+          { label: 'Rescan library', onPress: rescan },
+        ]}
+      />
 
       <MiniPlayer onOpen={() => setPlayerOpen(true)} />
       <FullPlayer visible={playerOpen} onClose={() => setPlayerOpen(false)} />
@@ -128,7 +158,17 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 },
   heading: { color: colors.text, fontSize: 28, fontWeight: '700' },
   body: { color: colors.muted, fontSize: 15, textAlign: 'center', lineHeight: 22 },
-  tabs: { flexDirection: 'row', gap: 24, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 },
+  tabs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 24,
+    paddingLeft: 16,
+    paddingRight: 4,
+    paddingTop: 12,
+    paddingBottom: 12,
+  },
+  menuButton: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
+  menuIcon: { color: colors.text, fontSize: 24 },
   tab: { color: colors.muted, fontSize: 26, fontWeight: '700' },
   tabActive: { color: colors.text },
 });

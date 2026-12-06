@@ -4,6 +4,14 @@
  */
 export const CHANGELOG: { title: string; notes: string[] }[] = [
   {
+    title: 'Resume & hide songs',
+    notes: [
+      'The app now remembers your queue, song and position, ready to continue',
+      'Hide audios that aren\'t music: ⋮ next to a song → Hide song',
+      'See and unhide them under ⋮ (top right) → Hidden songs',
+    ],
+  },
+  {
     title: 'Swipe up to open the player',
     notes: ['Swipe up on the bar at the bottom to open the full-screen player'],
   },
