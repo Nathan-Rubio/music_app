@@ -10,6 +10,16 @@ export default defineConfig({
   main: {},
   preload: {},
   renderer: {
+    server: {
+      // Dev server port for `npm run dev`. Uses its own port so it doesn't clash
+      // with other projects on the default 5173. To use a different one:
+      //   set DESKTOP_DEV_PORT=6000 && npm run dev      (Command Prompt)
+      //   $env:DESKTOP_DEV_PORT=6000; npm run dev       (PowerShell)
+      port: Number(process.env.DESKTOP_DEV_PORT) || 5197,
+      // If that port is taken anyway, stop with a clear error instead of
+      // silently picking another one.
+      strictPort: true,
+    },
     resolve: {
       alias: { '@renderer': resolve('src/renderer/src') },
     },

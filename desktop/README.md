@@ -17,6 +17,16 @@ npm run dev
 
 `npm run dev` opens the app and reloads it automatically when the code changes.
 
+The dev server uses port **5197** (not Vite's usual 5173), so it can run alongside other
+projects. To pick another port for one run:
+
+```bash
+# Command Prompt
+set DESKTOP_DEV_PORT=6000 && npm run dev
+# PowerShell
+$env:DESKTOP_DEV_PORT=6000; npm run dev
+```
+
 ## How it's organized
 
 | Folder | What runs there |
