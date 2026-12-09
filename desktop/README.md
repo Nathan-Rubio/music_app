@@ -35,3 +35,11 @@ $env:DESKTOP_DEV_PORT=6000; npm run dev
 | `src/preload/` | **Bridge**: exposes a small set of safe functions to the UI as `window.api`. |
 | `src/renderer/` | **UI** (React): what you see. It can't touch files directly; it asks the main process through `window.api`. |
 | `src/shared/` | Types shared by both sides, e.g. the list of `window.api` functions. |
+
+## Troubleshooting
+
+**`Error: Electron uninstall`**: the Electron program itself (about 100 MB) wasn't downloaded. `npm install` does this automatically now; to do it by hand, run this in the `desktop` folder:
+
+```
+npx install-electron
+```
