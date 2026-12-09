@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LibraryScreen } from './screens/LibraryScreen';
 
 type Section = 'library' | 'tags' | 'sync';
 
@@ -41,14 +42,14 @@ export function App() {
 
       <main className="content">
         <h1>{SECTIONS.find((s) => s.id === section)?.label}</h1>
-        <div className="empty">
-          <p className="empty-title">Nothing here yet</p>
-          <p className="muted">
-            {section === 'library'
-              ? 'Next step: choose your music folder and see your songs here.'
-              : 'This section is coming in a later step.'}
-          </p>
-        </div>
+        {section === 'library' ? (
+          <LibraryScreen />
+        ) : (
+          <div className="empty">
+            <p className="empty-title">Nothing here yet</p>
+            <p className="muted">This section is coming in a later step.</p>
+          </div>
+        )}
       </main>
     </div>
   );

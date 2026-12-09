@@ -43,3 +43,7 @@ $env:DESKTOP_DEV_PORT=6000; npm run dev
 ```
 npx install-electron
 ```
+
+## Settings
+
+The app remembers your music folder in `%APPDATA%\offline-music-desktop\settings.json`. Delete that file to start fresh.

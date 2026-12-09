@@ -7,6 +7,10 @@ import type { DesktopApi } from '../shared/api';
  */
 const api: DesktopApi = {
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
+  getMusicFolder: () => ipcRenderer.invoke('library:getFolder'),
+  chooseMusicFolder: () => ipcRenderer.invoke('library:chooseFolder'),
+  openMusicFolder: () => ipcRenderer.invoke('library:openFolder'),
+  summarizeMusicFolder: () => ipcRenderer.invoke('library:summarize'),
 };
 
 contextBridge.exposeInMainWorld('api', api);

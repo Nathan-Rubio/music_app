@@ -1,5 +1,9 @@
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import type { MusicFolderState } from '../shared/api';
+import { summarizeFolder } from './library';
+import { loadSettings, saveSettings } from './settings';
 
 /**
  * Main process: the Node.js side of the app. It creates the window and, in
@@ -41,9 +45,54 @@ function createWindow(): void {
   }
 }
 
+function isFolder(path: string): boolean {
+  try {
+    return existsSync(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The remembered folder, checking it still exists. */
+function musicFolderState(): MusicFolderState {
+  const path = loadSettings().musicFolder ?? null;
+  if (!path) return { path: null, missing: false };
+  return { path, missing: !isFolder(path) };
+}
+
 app.whenReady().then(() => {
   // Answers to requests from the UI (see src/preload/index.ts).
   ipcMain.handle('app:getVersion', () => app.getVersion());
+
+  ipcMain.handle('library:getFolder', () => musicFolderState());
+
+  ipcMain.handle('library:chooseFolder', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const current = musicFolderState();
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose your music folder',
+      buttonLabel: 'Use this folder',
+      properties: ['openDirectory'],
+      defaultPath: current.path && !current.missing ? current.path : app.getPath('music'),
+    };
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options);
+    if (result.canceled || result.filePaths.length === 0) return current;
+    saveSettings({ musicFolder: result.filePaths[0] });
+    return musicFolderState();
+  });
+
+  ipcMain.handle('library:openFolder', async () => {
+    const { path, missing } = musicFolderState();
+    if (path && !missing) await shell.openPath(path);
+  });
+
+  ipcMain.handle('library:summarize', async () => {
+    const { path, missing } = musicFolderState();
+    if (!path || missing) return null;
+    return summarizeFolder(path);
+  });
 
   createWindow();
 });
