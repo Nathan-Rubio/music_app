@@ -1,9 +1,24 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import type { MusicFolderState } from '../shared/api';
-import { summarizeFolder } from './library';
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
+import type { MusicFolderState, ScanProgress } from '../shared/api';
+import { readCover, scanLibrary } from './library';
 import { loadSettings, saveSettings } from './settings';
+
+/**
+ * Covers are shown in the UI through a small private address, cover://song/<song id>,
+ * instead of sending every image through the bridge at once. Must be declared before
+ * the app is ready.
+ */
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'cover', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+/**
+ * Songs found by the last scan: song id → full path. The UI can only ask for covers
+ * (or show files) of songs in this list, never for any other file on the PC.
+ */
+let knownSongs = new Map<string, string>();
 
 /**
  * Main process: the Node.js side of the app. It creates the window and, in
@@ -61,6 +76,17 @@ function musicFolderState(): MusicFolderState {
 }
 
 app.whenReady().then(() => {
+  // cover://song/<song id>: the embedded cover of a song from the last scan.
+  protocol.handle('cover', async (request) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.slice(1));
+    const path = knownSongs.get(id);
+    const cover = path ? await readCover(path) : null;
+    if (!cover) return new Response(null, { status: 404 });
+    return new Response(new Uint8Array(cover.data), {
+      headers: { 'content-type': cover.mimeType, 'cache-control': 'max-age=3600' },
+    });
+  });
+
   // Answers to requests from the UI (see src/preload/index.ts).
   ipcMain.handle('app:getVersion', () => app.getVersion());
 
@@ -88,10 +114,28 @@ app.whenReady().then(() => {
     if (path && !missing) await shell.openPath(path);
   });
 
-  ipcMain.handle('library:summarize', async () => {
+  ipcMain.handle('library:showSong', (_event, songId: string) => {
+    const path = knownSongs.get(songId);
+    if (path) shell.showItemInFolder(path);
+  });
+
+  ipcMain.handle('library:scan', async (event) => {
     const { path, missing } = musicFolderState();
     if (!path || missing) return null;
-    return summarizeFolder(path);
+
+    // Send progress at most ~10 times a second, so a big library doesn't flood the UI.
+    let lastSent = 0;
+    const report = (progress: ScanProgress) => {
+      const now = Date.now();
+      if (progress.done === progress.total || now - lastSent > 100) {
+        lastSent = now;
+        if (!event.sender.isDestroyed()) event.sender.send('library:scanProgress', progress);
+      }
+    };
+
+    const scan = await scanLibrary(path, report);
+    knownSongs = new Map(scan.songs.map((song) => [song.id, join(path, ...song.id.split('/'))]));
+    return scan;
   });
 
   createWindow();

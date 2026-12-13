@@ -3,10 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <title>Offline Music</title>
-    <!-- Only load scripts and styles that ship with the app. -->
+    <!-- Only load scripts and styles that ship with the app. Images may also come
+         from cover://, the app's own address for song covers (see src/main/index.ts). -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: cover:"
     />
   </head>
   <body>

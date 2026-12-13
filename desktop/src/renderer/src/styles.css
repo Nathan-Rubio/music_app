@@ -239,7 +239,219 @@ h1 {
   font-weight: 700;
 }
 
-.next-step {
-  margin-top: 12px !important;
+.summary.compact {
+  gap: 4px;
+  padding: 20px 2px 14px;
+}
+
+.attention {
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.all-good {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.progress {
+  height: 4px;
+  max-width: 360px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.15s;
+}
+
+/* Filters, search and sort above the song list. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip {
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chip:hover {
+  color: var(--text);
+}
+
+.chip.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.chip-count {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search,
+.sort select {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.search {
+  width: 240px;
+}
+
+.search:focus,
+.sort select:focus {
+  outline: none;
+  border-color: var(--muted);
+}
+
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.no-results {
+  padding: 24px 2px;
+}
+
+/* The song list. */
+.songs {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.songs th {
+  position: sticky;
+  top: -28px; /* Stays visible under the top padding of the scrolling area. */
+  z-index: 1;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.songs td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.songs tbody tr {
+  /* Lets the browser skip drawing rows that are off screen, so long lists stay quick. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}
+
+.songs tbody tr:hover {
+  background: var(--surface);
+}
+
+.col-cover {
+  width: 56px;
+}
+
+.col-length {
+  width: 70px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cover {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--surface-raised);
+}
+
+.cover.placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.cell-main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.cell-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cell-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.missing {
+  color: var(--muted);
   font-style: italic;
+}
+
+.cell-main.missing {
+  font-weight: 400;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  white-space: normal;
+}
+
+.badge {
+  padding: 1px 8px;
+  border: 1px solid #b45309;
+  border-radius: 999px;
+  color: #fbbf24;
+  font-size: 11px;
+  cursor: help;
+}
+
+.badge.minor {
+  border-color: var(--border);
+  color: var(--muted);
 }

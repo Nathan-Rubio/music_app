@@ -27,11 +27,31 @@ set DESKTOP_DEV_PORT=6000 && npm run dev
 $env:DESKTOP_DEV_PORT=6000; npm run dev
 ```
 
+## What it does so far
+
+**Library**: choose your music folder (folders inside it are included), then the app lists every
+song with its cover, title, artist, album, track, year and length, read from the file's tags.
+
+Songs that need fixing get a badge, and the filters at the top show only those:
+
+| Badge | Meaning |
+| --- | --- |
+| No title / No artist / No album | The tag is missing, so the phone shows the file name or "Unknown". |
+| Title looks wrong | The title still has video leftovers like "(Official Video)" or a YouTube id, or the whole "Artist - Title" file name. |
+| No cover | No cover image inside the file. |
+| Duplicate | Another file has exactly the same audio (tags and covers are ignored), so the phone lists the song twice. Point at the badge to see which file. |
+| Can't read | The file is damaged or isn't really an audio file. |
+
+Search by title, artist, album or file name, and sort by file, title, artist or album.
+Double-click a song to show it in File Explorer. **Rescan** after changing files outside the app.
+
+The app only reads files for now; nothing is changed.
+
 ## How it's organized
 
 | Folder | What runs there |
 | --- | --- |
-| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. |
+| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata). |
 | `src/preload/` | **Bridge**: exposes a small set of safe functions to the UI as `window.api`. |
 | `src/renderer/` | **UI** (React): what you see. It can't touch files directly; it asks the main process through `window.api`. |
 | `src/shared/` | Types shared by both sides, e.g. the list of `window.api` functions. |
