@@ -2,6 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, protocol, shell } from 'electron';
 import type {
+  ClaudeAnswer,
   Identification,
   IdentifyProgress,
   IdentifyRun,
@@ -12,7 +13,7 @@ import type {
   Suggestion,
 } from '../shared/api';
 import { hasBackup, restoreSong, saveSong } from './editor';
-import { BadKeyError, findFpcalc, identifyFile } from './identify';
+import { BadKeyError, fetchCover, findFpcalc, identifyFile, releaseGroupOf } from './identify';
 import { readCover, scanLibrary } from './library';
 import { loadSettings, saveSettings } from './settings';
 
@@ -264,6 +265,57 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle('identify:fromClaude', async (_event, answers: ClaudeAnswer[]): Promise<Identification[]> => {
+    const results: Identification[] = [];
+    for (const answer of Array.isArray(answers) ? answers : []) {
+      const previous = songInfo.get(answer?.songId);
+      if (!previous) continue;
+      // The reply was read in the UI; check again here, since this is what gets written.
+      const str = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, 300) : '');
+      const num = (value: unknown, max: number) =>
+        typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= max ? value : null;
+      const title = str(answer.title);
+      const artist = str(answer.artist);
+      if (!title || !artist) continue;
+      const album = str(answer.album);
+      const releaseId = /^[0-9a-f-]{36}$/i.test(str(answer.releaseId)) ? str(answer.releaseId) : '';
+
+      // A cover only from the Cover Art Archive, for the release Claude named; you see it before applying.
+      // If that edition has no cover, another edition of the same album may.
+      const releaseGroupId = releaseId ? ((await releaseGroupOf(releaseId)) ?? '') : '';
+      const found = releaseId ? await fetchCover({ releaseId, releaseGroupId }).catch(() => null) : null;
+      const cover = found ? toCoverJpeg(found) : null;
+      const sure = answer.sure === true;
+      const notes = [
+        sure ? str(answer.note) : null,
+        releaseId && !cover ? 'No cover found for the release Claude named; add one in the editor.' : null,
+      ].filter(Boolean);
+      const albumArtist = album ? str(answer.albumArtist) || artist : '';
+      const suggestion: Suggestion = {
+        title,
+        artist,
+        album,
+        albumArtist,
+        trackNumber: album ? num(answer.trackNumber, 999) : null,
+        trackTotal: album ? num(answer.trackTotal, 999) : null,
+        discNumber: album ? num(answer.discNumber, 99) : null,
+        year: num(answer.year, 2999),
+        compilation: /^various artists$/i.test(albumArtist),
+        releaseType: '',
+        hasCover: cover !== null,
+        source: 'claude',
+        score: null,
+        sure,
+        doubt: sure ? null : str(answer.note) || 'Claude is not sure',
+        musicbrainz: null,
+      };
+      suggestions.set(previous.id, { suggestion, cover });
+      // Notes worth showing next to the suggestion, e.g. "the 2019 remaster" or a missing cover.
+      results.push({ songId: previous.id, status: 'found', suggestion, message: notes.join(' ') || null });
+    }
+    return results;
+  });
+
   ipcMain.handle('identify:apply', async (_event, songId: string) => {
     const previous = songInfo.get(songId);
     const found = suggestions.get(songId);
@@ -284,7 +336,7 @@ app.whenReady().then(() => {
       year: s.year ?? previous.year,
       compilation: s.compilation,
       cover: cover ? { kind: 'set', jpeg: cover } : { kind: 'keep' },
-      musicbrainz: s.musicbrainz,
+      musicbrainz: s.musicbrainz ?? undefined,
     };
     const result = await saveSong(scannedFolder, backupFolder(), previous, edit);
     if (result.ok) {

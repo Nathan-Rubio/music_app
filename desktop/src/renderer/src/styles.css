@@ -741,7 +741,7 @@ h1 {
 }
 
 .suggestions .col-match {
-  width: 64px;
+  width: 84px;
   text-align: right;
 }
 
@@ -790,5 +790,50 @@ h1 {
 }
 
 .stack > span {
+  white-space: nowrap;
+}
+
+/* "Ask Claude": copy a message for the Claude app, paste its reply back. */
+.ask-claude {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+}
+
+.ask-claude .row {
+  align-items: center;
+}
+
+.ask-claude p {
+  margin: 0 0 4px;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.6;
+}
+
+.reply {
+  width: 100%;
+  min-height: 120px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--text);
+  font: 12px ui-monospace, Consolas, monospace;
+  resize: vertical;
+}
+
+.reply:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.suggestions .col-match .badge {
   white-space: nowrap;
 }

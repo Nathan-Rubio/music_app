@@ -30,6 +30,7 @@ const api: DesktopApi = {
   },
   cancelIdentify: () => ipcRenderer.invoke('identify:cancel'),
   applySuggestion: (songId) => ipcRenderer.invoke('identify:apply', songId),
+  addClaudeAnswers: (answers) => ipcRenderer.invoke('identify:fromClaude', answers),
 };
 
 contextBridge.exposeInMainWorld('api', api);

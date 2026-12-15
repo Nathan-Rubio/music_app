@@ -47,6 +47,28 @@ export type DesktopApi = {
   cancelIdentify: () => Promise<void>;
   /** Writes a suggestion from the last identify run into the song (with a backup, like saveSong). */
   applySuggestion: (songId: string) => Promise<SaveResult>;
+  /**
+   * Turns the answers read from Claude's reply into suggestions (fetching covers for the
+   * MusicBrainz releases it names), ready to approve and apply like the others.
+   */
+  addClaudeAnswers: (answers: ClaudeAnswer[]) => Promise<Identification[]>;
+};
+
+/** One song from Claude's reply to the "Ask Claude" message. */
+export type ClaudeAnswer = {
+  songId: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  trackNumber: number | null;
+  trackTotal: number | null;
+  discNumber: number | null;
+  year: number | null;
+  /** Only used to fetch the cover from the Cover Art Archive; never written into the file. */
+  releaseId: string | null;
+  sure: boolean;
+  note: string | null;
 };
 
 /** MusicBrainz ids, written into the file the way Picard does, so Picard and other tools recognise the song. */
@@ -74,12 +96,15 @@ export type Suggestion = {
   releaseType: string;
   /** A cover was found; shown at cover://suggestion/<song id>. */
   hasCover: boolean;
-  /** How closely the sound matched, 0–1. */
-  score: number;
+  /** Where the suggestion comes from: the sound (AcoustID + MusicBrainz) or Claude's reply. */
+  source: 'acoustid' | 'claude';
+  /** How closely the sound matched, 0–1; null for Claude's suggestions. */
+  score: number | null;
   /** false when something doesn't add up; `doubt` says what. Unsure suggestions start unticked. */
   sure: boolean;
   doubt: string | null;
-  musicbrainz: MusicBrainzIds;
+  /** Written into the file on apply; null for Claude's suggestions (ids from a chat aren't trusted). */
+  musicbrainz: MusicBrainzIds | null;
 };
 
 export type Identification = {

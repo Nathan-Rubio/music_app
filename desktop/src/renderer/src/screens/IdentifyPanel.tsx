@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Identification, IdentifyProgress, SongInfo, Suggestion } from '../../../shared/api';
+import { buildClaudeMessage, readClaudeReply, type AskedSong } from '../claudeMessage';
 
 type Scope = 'attention' | 'visible' | 'all';
 
@@ -34,6 +35,11 @@ export function IdentifyPanel({ songs, visibleIds, results, onResults, onSaved, 
   const [applying, setApplying] = useState(false);
   /** Changes for each run, so the browser doesn't show a cached cover from an older one. */
   const [runId, setRunId] = useState(0);
+  /** "Ask Claude": the songs in the copied message, Claude's pasted reply, and what came of it. */
+  const [asked, setAsked] = useState<AskedSong[] | null>(null);
+  const [reply, setReply] = useState('');
+  const [reading, setReading] = useState(false);
+  const [claudeNote, setClaudeNote] = useState<{ ok: boolean; lines: string[] } | null>(null);
 
   useEffect(() => {
     window.api.getAcoustIdKey().then(setKey);
@@ -88,6 +94,46 @@ export function IdentifyPanel({ songs, visibleIds, results, onResults, onSaved, 
       return;
     }
     onResults(outcome.results);
+  }
+
+  async function askClaude(songIds: string[]) {
+    const list = songIds.map((id) => byId.get(id)).filter((s): s is SongInfo => !!s);
+    const { text, asked } = buildClaudeMessage(list);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      setClaudeNote({ ok: false, lines: ["Couldn't copy to the clipboard. Click the window and try again."] });
+      return;
+    }
+    setAsked(asked);
+    setReply('');
+    setClaudeNote(null);
+  }
+
+  async function readReply() {
+    if (!asked) return;
+    setReading(true);
+    try {
+      const read = readClaudeReply(reply, asked);
+      const added = await window.api.addClaudeAnswers(read.answers);
+      const addedIds = new Set(added.map((r) => r.songId));
+      onResults([...results.filter((r) => !addedIds.has(r.songId)), ...added]);
+      setSelected((s) => new Set([...s, ...added.filter((r) => r.suggestion?.sure).map((r) => r.songId)]));
+      setRunId((n) => n + 1);
+      const lines = [
+        `Claude suggested ${added.length} of ${asked.length} ${asked.length === 1 ? 'song' : 'songs'}. They're in the list above, marked "Claude".`,
+        ...read.problems,
+      ];
+      if (read.unanswered.length) {
+        lines.push(`No answer for: ${read.unanswered.map((a) => a.fileName).join(', ')}. You can edit those by hand.`);
+      }
+      setClaudeNote({ ok: added.length > 0, lines });
+      if (added.length > 0) setAsked(null);
+    } catch (e) {
+      setClaudeNote({ ok: false, lines: [(e as Error).message] });
+    } finally {
+      setReading(false);
+    }
   }
 
   async function apply() {
@@ -257,6 +303,7 @@ export function IdentifyPanel({ songs, visibleIds, results, onResults, onSaved, 
                         onToggle={() => toggle(r.songId)}
                         applied={applied[r.songId]}
                         disabled={applying || running}
+                        note={r.message}
                       />
                     ))}
                   </tbody>
@@ -285,6 +332,58 @@ export function IdentifyPanel({ songs, visibleIds, results, onResults, onSaved, 
                 </>
               )}
             </>
+          )}
+
+          {!running && (missing.length > 0 || asked || claudeNote) && (
+            <div className="ask-claude">
+              {!asked ? (
+                <div className="row">
+                  {missing.length > 0 && (
+                    <button className="button" onClick={() => askClaude(missing.map((r) => r.songId))}>
+                      Ask Claude about {missing.length === 1 ? 'this song' : `these ${missing.length} songs`}
+                    </button>
+                  )}
+                  <span className="muted small">
+                    Copies a message for the Claude app; you paste its reply back here. Free with your Claude plan.
+                  </span>
+                </div>
+              ) : (
+                <>
+                  <ol className="steps">
+                    <li>
+                      The message for Claude is copied. Paste it into a new chat in the Claude app (Ctrl+V) and send
+                      it.
+                    </li>
+                    <li>When Claude has answered, copy its whole reply and paste it below.</li>
+                  </ol>
+                  <textarea
+                    className="reply"
+                    value={reply}
+                    onChange={(e) => setReply(e.target.value)}
+                    placeholder="Paste Claude's reply here"
+                    spellCheck={false}
+                  />
+                  <div className="row">
+                    <button className="button primary-inline" onClick={readReply} disabled={!reply.trim() || reading}>
+                      {reading ? 'Reading…' : 'Use the reply'}
+                    </button>
+                    <button className="button" onClick={() => askClaude(asked.map((a) => a.songId))}>
+                      Copy the message again
+                    </button>
+                    <button className="button" onClick={() => setAsked(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              )}
+              {claudeNote && (
+                <div className={claudeNote.ok ? 'small' : 'small error'}>
+                  {claudeNote.lines.map((line, i) => (
+                    <p key={i}>{line}</p>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -320,8 +419,10 @@ function SuggestionRow(props: {
   onToggle: () => void;
   applied: Applied | undefined;
   disabled: boolean;
+  /** Claude's note on a suggestion it's sure about. */
+  note: string | null;
 }) {
-  const { song, songId, suggestion: s, coverUrl, checked, onToggle, applied, disabled } = props;
+  const { song, songId, suggestion: s, coverUrl, checked, onToggle, applied, disabled, note } = props;
   const track = s.trackNumber ? `Track ${s.trackNumber}${s.trackTotal ? `/${s.trackTotal}` : ''}` : null;
   const disc = s.discNumber ? `Disc ${s.discNumber}` : null;
   const details = [s.releaseType, disc, track, s.year].filter(Boolean).join(' · ');
@@ -363,10 +464,19 @@ function SuggestionRow(props: {
           </span>
           {applied && !applied.ok && <span className="error small">{applied.error}</span>}
           {s.doubt && !applied?.ok && <span className="attention small">⚠ Unsure: {s.doubt}</span>}
+          {note && !applied?.ok && <span className="muted small">{note}</span>}
         </div>
       </td>
       <td className="col-match">
-        <span className={`badge ${s.sure ? 'minor' : ''}`}>{percent(s.score)}</span>
+        {s.score === null ? (
+          <span className={`badge ${s.sure ? 'minor' : ''}`} title="Suggested by Claude, from its reply">
+            Claude
+          </span>
+        ) : (
+          <span className={`badge ${s.sure ? 'minor' : ''}`} title="How closely the sound matched">
+            {percent(s.score)}
+          </span>
+        )}
       </td>
     </tr>
   );

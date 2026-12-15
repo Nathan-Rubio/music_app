@@ -201,7 +201,12 @@ function compareReleases(a: MbRelease, b: MbRelease): number {
   return ta - tb || ga.localeCompare(gb) || da.localeCompare(db);
 }
 
-export type Release = { suggestion: Omit<Suggestion, 'score' | 'sure' | 'doubt' | 'hasCover'>; lengthSec: number | null };
+export type Release = {
+  suggestion: Omit<Suggestion, 'score' | 'sure' | 'doubt' | 'hasCover' | 'source' | 'musicbrainz'> & {
+    musicbrainz: MusicBrainzIds;
+  };
+  lengthSec: number | null;
+};
 
 /** The recording's details and its original release, or null if MusicBrainz doesn't have it. */
 export async function lookUpRecording(recordingId: string): Promise<Release | null> {
@@ -275,16 +280,26 @@ export async function lookUpRecording(recordingId: string): Promise<Release | nu
 const coverArt = new Throttle(300);
 
 /** The front cover (500 px) of the release, or of another release of the same album. */
-export async function fetchCover(ids: MusicBrainzIds): Promise<Uint8Array | null> {
+export async function fetchCover(ids: Pick<MusicBrainzIds, 'releaseId' | 'releaseGroupId'>): Promise<Uint8Array | null> {
   if (!ids.releaseId) return null;
-  for (const url of [
-    `https://coverartarchive.org/release/${ids.releaseId}/front-500`,
-    `https://coverartarchive.org/release-group/${ids.releaseGroupId}/front-500`,
-  ]) {
+  const urls = [`https://coverartarchive.org/release/${ids.releaseId}/front-500`];
+  if (ids.releaseGroupId) urls.push(`https://coverartarchive.org/release-group/${ids.releaseGroupId}/front-500`);
+  for (const url of urls) {
     const response = await request(url, coverArt, { headers: { Accept: 'image/*' } }).catch(() => null);
     if (response?.ok) return new Uint8Array(await response.arrayBuffer());
   }
   return null;
+}
+
+/** The album (release group) a release belongs to, to find a cover from another edition. */
+export async function releaseGroupOf(releaseId: string): Promise<string | null> {
+  const response = await request(
+    `https://musicbrainz.org/ws/2/release/${releaseId}?fmt=json&inc=release-groups`,
+    musicBrainz,
+  ).catch(() => null);
+  if (!response?.ok) return null;
+  const release = (await response.json()) as { 'release-group'?: { id?: string } };
+  return release['release-group']?.id ?? null;
 }
 
 // ── All together ────────────────────────────────────────────────────────────
@@ -311,6 +326,7 @@ export async function identifyFile(fpcalc: string, key: string, path: string): P
     cover,
     suggestion: {
       ...release.suggestion,
+      source: 'acoustid',
       score: match.score,
       hasCover: cover !== null,
       sure: doubts.length === 0,
