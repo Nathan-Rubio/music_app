@@ -75,6 +75,18 @@ the editor (backup first) and also writes the MusicBrainz ids, so Picard recogni
 Songs that aren't identified can be edited by hand. It takes about 2 seconds a song, because
 MusicBrainz allows one request per second.
 
+**Ask Claude**: for songs Identify can't recognise, **Ask Claude about these songs** copies a message
+listing them (file, length, current tags) with instructions to look them up and answer in a fixed JSON
+format. Paste it into a chat in the Claude app, then copy Claude's whole reply and paste it back into
+the panel. Its answers appear in the same review list, marked "Claude"; ones Claude isn't sure about
+start unticked. This uses your Claude plan, no API key or extra cost.
+
+- Only title, artist, album, album artist, track, disc and year are taken from the reply. MusicBrainz
+  ids from a chat aren't written into files.
+- If Claude names a MusicBrainz release, its cover is fetched from the Cover Art Archive (or another
+  edition of the same album), so you see it before applying.
+- Entries whose number and file name don't match a song in the message are skipped and listed.
+
 Identify needs two things:
 
 - **An AcoustID key** (free): register the app at <https://acoustid.org/new-application> and paste the
