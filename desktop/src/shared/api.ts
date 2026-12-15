@@ -32,7 +32,69 @@ export type DesktopApi = {
   hasBackup: (songId: string) => Promise<boolean>;
   /** Puts the original file back from the backup folder. */
   restoreSong: (songId: string) => Promise<SaveResult>;
+
+  /** The AcoustID application key, or "" if none is set. */
+  getAcoustIdKey: () => Promise<string>;
+  setAcoustIdKey: (key: string) => Promise<void>;
+  /**
+   * Identifies songs by their sound (AcoustID) and looks up their album on MusicBrainz.
+   * Nothing is written; each result is a suggestion to approve with applySuggestion.
+   */
+  identifySongs: (songIds: string[]) => Promise<IdentifyRun>;
+  /** Called after each song while identifying. Returns a function that stops listening. */
+  onIdentifyProgress: (listener: (progress: IdentifyProgress) => void) => () => void;
+  /** Stops identifying after the current song. */
+  cancelIdentify: () => Promise<void>;
+  /** Writes a suggestion from the last identify run into the song (with a backup, like saveSong). */
+  applySuggestion: (songId: string) => Promise<SaveResult>;
 };
+
+/** MusicBrainz ids, written into the file the way Picard does, so Picard and other tools recognise the song. */
+export type MusicBrainzIds = {
+  recordingId: string;
+  releaseId: string;
+  releaseGroupId: string;
+  releaseTrackId: string | null;
+  artistIds: string[];
+  albumArtistIds: string[];
+};
+
+/** What the app suggests for a song, from AcoustID and MusicBrainz. */
+export type Suggestion = {
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  trackNumber: number | null;
+  trackTotal: number | null;
+  discNumber: number | null;
+  year: number | null;
+  compilation: boolean;
+  /** "Album", "Single", "EP", "Album · Soundtrack"… */
+  releaseType: string;
+  /** A cover was found; shown at cover://suggestion/<song id>. */
+  hasCover: boolean;
+  /** How closely the sound matched, 0–1. */
+  score: number;
+  /** false when something doesn't add up; `doubt` says what. Unsure suggestions start unticked. */
+  sure: boolean;
+  doubt: string | null;
+  musicbrainz: MusicBrainzIds;
+};
+
+export type Identification = {
+  songId: string;
+  status: 'found' | 'not-found' | 'error';
+  suggestion: Suggestion | null;
+  /** For 'not-found' and 'error': what happened, in plain words. */
+  message: string | null;
+};
+
+export type IdentifyRun =
+  | { ok: true; results: Identification[]; cancelled: boolean }
+  | { ok: false; problem: 'no-key' | 'bad-key' | 'no-fpcalc' | 'no-scan'; message: string };
+
+export type IdentifyProgress = { done: number; total: number; result: Identification | null };
 
 /** Everything the song editor can change. Empty text and null numbers remove the tag. */
 export type SongEdit = {
@@ -48,6 +110,11 @@ export type SongEdit = {
   year: number | null;
   compilation: boolean;
   cover: CoverEdit;
+  /**
+   * Only from an identified suggestion: the MusicBrainz ids to write. When the release
+   * changes, the old release's barcode, catalog number and label are removed.
+   */
+  musicbrainz?: MusicBrainzIds;
 };
 
 /** Keep the cover, remove it, or replace it with a JPEG image (the editor converts other images). */

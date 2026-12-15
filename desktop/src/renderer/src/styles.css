@@ -668,3 +668,127 @@ h1 {
 .button.primary-inline:hover:not(:disabled) {
   filter: brightness(1.1);
 }
+
+/* Identify panel: a wide dialog in the middle of the window. */
+.editor-backdrop.centered {
+  justify-content: center;
+  align-items: center;
+  padding: 32px;
+}
+
+.identify {
+  display: flex;
+  flex-direction: column;
+  width: min(980px, 100%);
+  max-height: 100%;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.identify .editor-body {
+  min-height: 160px;
+}
+
+.key-setup p {
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+
+.key-setup a {
+  color: var(--accent);
+}
+
+.key-input {
+  flex: 1;
+  min-width: 240px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.identify-start {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.identify-start p {
+  margin: 0;
+}
+
+.scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.identify-count {
+  margin: 8px 0 10px;
+  font-weight: 600;
+}
+
+.suggestions .col-check {
+  width: 32px;
+  text-align: center;
+}
+
+.suggestions .col-match {
+  width: 64px;
+  text-align: right;
+}
+
+.suggestions input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+.suggestions tr.done td {
+  opacity: 0.6;
+}
+
+
+.missing-title {
+  display: block;
+  margin: 18px 0 6px;
+}
+
+.missing-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.missing-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.link-button:disabled {
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* Two or more lines in one cell of the review table. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  max-width: 400px;
+}
+
+.stack > span {
+  white-space: nowrap;
+}

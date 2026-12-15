@@ -75,6 +75,33 @@ async function buildPatch(path: string, edit: SongEdit): Promise<TagPatch> {
     patch.compilation = edit.compilation ? true : null;
   }
 
+  const mb = edit.musicbrainz;
+  if (mb) {
+    const same = (a: readonly string[] | undefined, b: readonly string[]) => (a ?? []).join() === b.join();
+    const ids = [
+      ['mbRecordingId', mb.recordingId, common.mbRecordingId],
+      ['mbReleaseId', mb.releaseId, common.mbReleaseId],
+      ['mbReleaseGroupId', mb.releaseGroupId, common.mbReleaseGroupId],
+      ['mbReleaseTrackId', mb.releaseTrackId ?? '', common.mbReleaseTrackId],
+    ] as const;
+    for (const [key, next, current] of ids) if ((next || null) !== (current ?? null)) patch[key] = next || null;
+    if (!same(common.mbArtistId, mb.artistIds)) patch.mbArtistId = mb.artistIds.length ? mb.artistIds : null;
+    if (!same(common.mbAlbumArtistId, mb.albumArtistIds)) {
+      patch.mbAlbumArtistId = mb.albumArtistIds.length ? mb.albumArtistIds : null;
+    }
+    // Details of the old release (e.g. a compilation Picard picked) would no longer be true.
+    if (common.mbReleaseId && mb.releaseId !== common.mbReleaseId) {
+      if (common.barcode) patch.barcode = null;
+      if (common.catalogNumber?.length) patch.catalogNumber = null;
+      if (common.labels?.length) patch.labels = null;
+      if (common.asin) patch.asin = null;
+      if (common.releaseCountry) patch.releaseCountry = null;
+      if (common.releaseType?.length) patch.releaseType = null;
+      if (common.releaseStatus) patch.releaseStatus = null;
+      if (common.originalDate) patch.originalDate = null;
+    }
+  }
+
   if (edit.cover.kind === 'remove' && (common.picture?.length ?? 0) > 0) {
     patch.picture = null;
   } else if (edit.cover.kind === 'set') {

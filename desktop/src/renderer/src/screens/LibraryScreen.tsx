@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { FolderSummary, LibraryScan, MusicFolderState, ScanProgress, SongInfo, SongProblem } from '../../../shared/api';
+import type {
+  FolderSummary,
+  Identification,
+  LibraryScan,
+  MusicFolderState,
+  ScanProgress,
+  SongInfo,
+  SongProblem,
+} from '../../../shared/api';
+import { IdentifyPanel } from './IdentifyPanel';
 import { SongEditor } from './SongEditor';
 
 /** Short labels for the problem badges, in the order they're shown. */
@@ -91,6 +100,9 @@ export function LibraryScreen() {
   const [search, setSearch] = useState('');
   /** The song open in the editor. */
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [identifyOpen, setIdentifyOpen] = useState(false);
+  /** Results of the last Identify run, kept while the panel is closed. */
+  const [identified, setIdentified] = useState<Identification[]>([]);
 
   const rescan = useCallback(async () => {
     setScanning(true);
@@ -110,6 +122,7 @@ export function LibraryScreen() {
   // Rescan whenever the chosen folder changes.
   useEffect(() => {
     setScan(null);
+    setIdentified([]);
     if (folder?.path && !folder.missing) rescan();
   }, [folder?.path, folder?.missing, rescan]);
 
@@ -122,6 +135,10 @@ export function LibraryScreen() {
     );
   }, []);
   const closeEditor = useCallback(() => setEditingId(null), []);
+  const editFromIdentify = useCallback((songId: string) => {
+    setIdentifyOpen(false);
+    setEditingId(songId);
+  }, []);
   const editing = editingId ? scan?.songs.find((s) => s.id === editingId) ?? null : null;
 
   const songs = scan?.songs ?? [];
@@ -237,6 +254,9 @@ export function LibraryScreen() {
               ))}
             </div>
             <div className="toolbar-right">
+              <button className="button" onClick={() => setIdentifyOpen(true)} title="Find title, artist, album and cover by each song's sound">
+                Identify…
+              </button>
               <input
                 className="search"
                 type="search"
@@ -282,6 +302,17 @@ export function LibraryScreen() {
       )}
 
       {editing && <SongEditor song={editing} onClose={closeEditor} onSaved={onSaved} />}
+      {identifyOpen && scan && (
+        <IdentifyPanel
+          songs={scan.songs}
+          visibleIds={visible.map((s) => s.id)}
+          results={identified}
+          onResults={setIdentified}
+          onSaved={onSaved}
+          onEdit={editFromIdentify}
+          onClose={() => setIdentifyOpen(false)}
+        />
+      )}
     </>
   );
 }
