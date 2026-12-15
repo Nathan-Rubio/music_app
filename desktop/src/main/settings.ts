@@ -8,6 +8,8 @@ import { app } from 'electron';
  */
 export type Settings = {
   musicFolder?: string;
+  /** AcoustID application key (free, from https://acoustid.org/new-application). */
+  acoustIdKey?: string;
 };
 
 function settingsPath(): string {

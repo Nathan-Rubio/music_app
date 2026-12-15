@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopApi } from '../shared/api';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { DesktopApi, IdentifyProgress, ScanProgress } from '../shared/api';
 
 /**
  * Preload: runs before the UI loads and exposes a small, explicit set of
@@ -10,7 +10,26 @@ const api: DesktopApi = {
   getMusicFolder: () => ipcRenderer.invoke('library:getFolder'),
   chooseMusicFolder: () => ipcRenderer.invoke('library:chooseFolder'),
   openMusicFolder: () => ipcRenderer.invoke('library:openFolder'),
-  summarizeMusicFolder: () => ipcRenderer.invoke('library:summarize'),
+  showSongInFolder: (songId) => ipcRenderer.invoke('library:showSong', songId),
+  scanLibrary: () => ipcRenderer.invoke('library:scan'),
+  onScanProgress: (listener) => {
+    const handler = (_event: IpcRendererEvent, progress: ScanProgress) => listener(progress);
+    ipcRenderer.on('library:scanProgress', handler);
+    return () => ipcRenderer.removeListener('library:scanProgress', handler);
+  },
+  saveSong: (songId, edit) => ipcRenderer.invoke('songs:save', songId, edit),
+  hasBackup: (songId) => ipcRenderer.invoke('songs:hasBackup', songId),
+  restoreSong: (songId) => ipcRenderer.invoke('songs:restore', songId),
+  getAcoustIdKey: () => ipcRenderer.invoke('identify:getKey'),
+  setAcoustIdKey: (key) => ipcRenderer.invoke('identify:setKey', key),
+  identifySongs: (songIds) => ipcRenderer.invoke('identify:run', songIds),
+  onIdentifyProgress: (listener) => {
+    const handler = (_event: IpcRendererEvent, progress: IdentifyProgress) => listener(progress);
+    ipcRenderer.on('identify:progress', handler);
+    return () => ipcRenderer.removeListener('identify:progress', handler);
+  },
+  cancelIdentify: () => ipcRenderer.invoke('identify:cancel'),
+  applySuggestion: (songId) => ipcRenderer.invoke('identify:apply', songId),
 };
 
 contextBridge.exposeInMainWorld('api', api);

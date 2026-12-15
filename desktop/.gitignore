@@ -3,3 +3,5 @@ out/
 dist/
 *.log
 *.tsbuildinfo
+# fpcalc.exe for Identify is downloaded separately (see README), not kept in git
+resources/fpcalc*
