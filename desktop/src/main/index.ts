@@ -1,7 +1,8 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
-import type { MusicFolderState, ScanProgress } from '../shared/api';
+import type { MusicFolderState, ScanProgress, SongEdit, SongInfo } from '../shared/api';
+import { hasBackup, restoreSong, saveSong } from './editor';
 import { readCover, scanLibrary } from './library';
 import { loadSettings, saveSettings } from './settings';
 
@@ -15,10 +16,19 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 /**
- * Songs found by the last scan: song id → full path. The UI can only ask for covers
- * (or show files) of songs in this list, never for any other file on the PC.
+ * Songs found by the last scan: song id → full path. The UI can only ask for covers,
+ * show, edit or restore songs in this list, never any other file on the PC.
  */
 let knownSongs = new Map<string, string>();
+/** The songs as the last scan (and later edits) found them, to compare edits against. */
+let songInfo = new Map<string, SongInfo>();
+/** The music folder of the last scan. */
+let scannedFolder: string | null = null;
+
+/** Originals of edited songs: %APPDATA%\offline-music-desktop\backups, mirroring the music folder. */
+function backupFolder(): string {
+  return join(app.getPath('userData'), 'backups');
+}
 
 /**
  * Main process: the Node.js side of the app. It creates the window and, in
@@ -135,7 +145,29 @@ app.whenReady().then(() => {
 
     const scan = await scanLibrary(path, report);
     knownSongs = new Map(scan.songs.map((song) => [song.id, join(path, ...song.id.split('/'))]));
+    songInfo = new Map(scan.songs.map((song) => [song.id, song]));
+    scannedFolder = path;
     return scan;
+  });
+
+  ipcMain.handle('songs:save', async (_event, songId: string, edit: SongEdit) => {
+    const previous = songInfo.get(songId);
+    if (!previous || !scannedFolder) return { ok: false, error: 'This song is no longer in the list. Try Rescan.' };
+    const result = await saveSong(scannedFolder, backupFolder(), previous, edit);
+    if (result.ok) songInfo.set(songId, result.song);
+    return result;
+  });
+
+  ipcMain.handle('songs:hasBackup', (_event, songId: string) =>
+    songInfo.has(songId) ? hasBackup(backupFolder(), songId) : false,
+  );
+
+  ipcMain.handle('songs:restore', async (_event, songId: string) => {
+    const previous = songInfo.get(songId);
+    if (!previous || !scannedFolder) return { ok: false, error: 'This song is no longer in the list. Try Rescan.' };
+    const result = await restoreSong(scannedFolder, backupFolder(), previous);
+    if (result.ok) songInfo.set(songId, result.song);
+    return result;
   });
 
   createWindow();

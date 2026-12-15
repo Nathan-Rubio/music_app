@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { FolderSummary, LibraryScan, MusicFolderState, ScanProgress, SongInfo, SongProblem } from '../../../shared/api';
+import { SongEditor } from './SongEditor';
 
 /** Short labels for the problem badges, in the order they're shown. */
 const PROBLEM_LABELS: Record<SongProblem, string> = {
@@ -88,6 +89,8 @@ export function LibraryScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<SortKey>('file');
   const [search, setSearch] = useState('');
+  /** The song open in the editor. */
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const rescan = useCallback(async () => {
     setScanning(true);
@@ -111,6 +114,15 @@ export function LibraryScreen() {
   }, [folder?.path, folder?.missing, rescan]);
 
   const choose = async () => setFolder(await window.api.chooseMusicFolder());
+
+  // Put a saved song back into the list, as it is in the file now.
+  const onSaved = useCallback((saved: SongInfo) => {
+    setScan((current) =>
+      current ? { ...current, songs: current.songs.map((s) => (s.id === saved.id ? saved : s)) } : current,
+    );
+  }, []);
+  const closeEditor = useCallback(() => setEditingId(null), []);
+  const editing = editingId ? scan?.songs.find((s) => s.id === editingId) ?? null : null;
 
   const songs = scan?.songs ?? [];
   const counts = useMemo(
@@ -261,22 +273,24 @@ export function LibraryScreen() {
               </thead>
               <tbody>
                 {visible.map((song) => (
-                  <SongRow key={song.id} song={song} />
+                  <SongRow key={song.id} song={song} onOpen={() => setEditingId(song.id)} />
                 ))}
               </tbody>
             </table>
           )}
         </>
       )}
+
+      {editing && <SongEditor song={editing} onClose={closeEditor} onSaved={onSaved} />}
     </>
   );
 }
 
-function SongRow({ song }: { song: SongInfo }) {
+function SongRow({ song, onOpen }: { song: SongInfo; onOpen: () => void }) {
   const duplicateNames = song.duplicateIds.join('\n');
 
   return (
-    <tr onDoubleClick={() => window.api.showSongInFolder(song.id)} title="Double-click to show the file in Explorer">
+    <tr className="clickable" onClick={onOpen} title="Click to edit">
       <td className="col-cover">
         {song.hasCover ? (
           <img

@@ -13,7 +13,7 @@ const PARALLEL_READS = 8;
 /** Songs whose lengths differ by more than this can't be the same audio, so they aren't compared. */
 const DUPLICATE_LENGTH_TOLERANCE_SEC = 2;
 
-type FoundFile = { path: string; folder: string };
+export type FoundFile = { path: string; folder: string };
 
 /**
  * Lists every audio file in the folder and every folder inside it.
@@ -87,7 +87,7 @@ function titleLooksWrong(title: string, fileName: string): boolean {
   return title === stem && stem.includes(' - ');
 }
 
-async function readSong(root: string, file: FoundFile): Promise<SongInfo> {
+export async function readSong(root: string, file: FoundFile): Promise<SongInfo> {
   const fileName = basename(file.path);
   const info = await stat(file.path);
   const base: SongInfo = {
@@ -105,6 +105,7 @@ async function readSong(root: string, file: FoundFile): Promise<SongInfo> {
     trackNumber: null,
     trackTotal: null,
     discNumber: null,
+    discTotal: null,
     year: null,
     genre: null,
     compilation: false,
@@ -131,6 +132,7 @@ async function readSong(root: string, file: FoundFile): Promise<SongInfo> {
     trackNumber: common.trackNumber ?? null,
     trackTotal: common.trackTotal ?? null,
     discNumber: common.discNumber ?? null,
+    discTotal: common.discTotal ?? null,
     year: common.year ?? null,
     genre: clean(common.genres?.[0]),
     compilation: common.compilation === true,
@@ -248,6 +250,7 @@ export async function scanLibrary(
         trackNumber: null,
         trackTotal: null,
         discNumber: null,
+        discTotal: null,
         year: null,
         genre: null,
         compilation: false,

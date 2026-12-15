@@ -17,6 +17,9 @@ const api: DesktopApi = {
     ipcRenderer.on('library:scanProgress', handler);
     return () => ipcRenderer.removeListener('library:scanProgress', handler);
   },
+  saveSong: (songId, edit) => ipcRenderer.invoke('songs:save', songId, edit),
+  hasBackup: (songId) => ipcRenderer.invoke('songs:hasBackup', songId),
+  restoreSong: (songId) => ipcRenderer.invoke('songs:restore', songId),
 };
 
 contextBridge.exposeInMainWorld('api', api);

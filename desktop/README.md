@@ -43,15 +43,30 @@ Songs that need fixing get a badge, and the filters at the top show only those:
 | Can't read | The file is damaged or isn't really an audio file. |
 
 Search by title, artist, album or file name, and sort by file, title, artist or album.
-Double-click a song to show it in File Explorer. **Rescan** after changing files outside the app.
+**Rescan** after changing files outside the app.
 
-The app only reads files for now; nothing is changed.
+**Song editor**: click a song to edit its title, artist, album, album artist, track, disc, year,
+genre and the compilation flag.
+
+- **Cover**: drop an image on the cover box, paste one with Ctrl+V, or choose a file. Any image
+  (JPEG, PNG, WebP…) is saved as a JPEG of at most 800×800 px.
+- **Fill title and artist from the file name** turns e.g. `01 Avicii - Wake Me Up (Official Video).mp3`
+  into artist "Avicii" and title "Wake Me Up".
+- **Saving** writes standard ID3v2.4 tags (what Android and Windows read best) and changes only the
+  fields you edited; other tags, such as Picard's MusicBrainz ids, stay as they are. The cover is
+  stored in the form Windows Explorer needs to show thumbnails. Leaving "Part of a compilation"
+  unticked removes the flag, so the phone doesn't group the song under "Various Artists".
+- **Backups**: the first time a song is changed, the original file is copied to
+  `%APPDATA%\offline-music-desktop\backups` (same folders as your music folder). **Restore original**
+  puts it back. Backups are never deleted by the app.
+
+Files are never renamed or moved.
 
 ## How it's organized
 
 | Folder | What runs there |
 | --- | --- |
-| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata). |
+| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata); `editor.ts` writes tags with the same library and keeps the backups. |
 | `src/preload/` | **Bridge**: exposes a small set of safe functions to the UI as `window.api`. |
 | `src/renderer/` | **UI** (React): what you see. It can't touch files directly; it asks the main process through `window.api`. |
 | `src/shared/` | Types shared by both sides, e.g. the list of `window.api` functions. |

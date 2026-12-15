@@ -22,7 +22,40 @@ export type DesktopApi = {
   scanLibrary: () => Promise<LibraryScan | null>;
   /** Called while a scan runs. Returns a function that stops listening. */
   onScanProgress: (listener: (progress: ScanProgress) => void) => () => void;
+
+  /**
+   * Writes the edited info into the song's file. The first time a song is changed, the
+   * original file is copied to the backup folder, so it can be restored.
+   */
+  saveSong: (songId: string, edit: SongEdit) => Promise<SaveResult>;
+  /** Whether an original copy of this song is in the backup folder. */
+  hasBackup: (songId: string) => Promise<boolean>;
+  /** Puts the original file back from the backup folder. */
+  restoreSong: (songId: string) => Promise<SaveResult>;
 };
+
+/** Everything the song editor can change. Empty text and null numbers remove the tag. */
+export type SongEdit = {
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  genre: string;
+  trackNumber: number | null;
+  trackTotal: number | null;
+  discNumber: number | null;
+  discTotal: number | null;
+  year: number | null;
+  compilation: boolean;
+  cover: CoverEdit;
+};
+
+/** Keep the cover, remove it, or replace it with a JPEG image (the editor converts other images). */
+export type CoverEdit = { kind: 'keep' } | { kind: 'remove' } | { kind: 'set'; jpeg: Uint8Array };
+
+export type SaveResult =
+  | { ok: true; song: SongInfo; changed: boolean }
+  | { ok: false; error: string };
 
 export type MusicFolderState = {
   path: string | null;
@@ -75,6 +108,7 @@ export type SongInfo = {
   trackNumber: number | null;
   trackTotal: number | null;
   discNumber: number | null;
+  discTotal: number | null;
   year: number | null;
   genre: string | null;
   /** Marked as part of a compilation ("Various Artists"). */
