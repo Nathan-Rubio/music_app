@@ -7,7 +7,7 @@ import {
   type AudioPlaylistLoopMode,
 } from 'expo-audio';
 import { scanMusic, shuffled, type Track } from '../library';
-import { getHiddenTrackIds, getSetting, setSetting, setTrackHidden } from '../db';
+import { getHiddenTrackIds, getSetting, onTrackIdsMigrated, setSetting, setTrackHidden } from '../db';
 import { getArtwork } from '../artwork';
 
 export type RepeatMode = 'all' | 'one' | 'off';
@@ -91,13 +91,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const loadHidden = () =>
+      getHiddenTrackIds()
+        .then(setHiddenIds)
+        .catch((e) => {
+          console.warn('Failed to load hidden songs', e);
+          setHiddenIds((ids) => ids ?? []);
+        });
     rescan();
-    getHiddenTrackIds()
-      .then(setHiddenIds)
-      .catch((e) => {
-        console.warn('Failed to load hidden songs', e);
-        setHiddenIds([]);
-      });
+    loadHidden();
+    // A scan may rename hidden songs to their stable keys.
+    return onTrackIdsMigrated(loadHidden);
   }, [rescan]);
 
   const hiddenSet = useMemo(() => new Set(hiddenIds ?? []), [hiddenIds]);

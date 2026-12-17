@@ -38,6 +38,8 @@ export function PlaylistsProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     reload();
+    // Saved songs may be renamed to their stable keys after a scan.
+    return db.onTrackIdsMigrated(reload);
   }, [reload]);
 
   const favorites = useMemo(() => playlists.find((p) => p.systemKey === FAVORITES_KEY) ?? null, [playlists]);

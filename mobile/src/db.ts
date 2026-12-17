@@ -10,7 +10,7 @@ export type Playlist = {
   name: string;
   /** Set for built-in playlists that can't be renamed or deleted, e.g. "favorites". */
   systemKey: string | null;
-  /** Track IDs in playlist order. */
+  /** Song keys (`Track.id`) in playlist order. */
   trackIds: string[];
 };
 
@@ -178,6 +178,70 @@ export async function setTrackHidden(trackId: string, hidden: boolean): Promise<
   } else {
     await db.runAsync('DELETE FROM hidden_tracks WHERE track_id = ?', trackId);
   }
+}
+
+// ---- Moving from media IDs to stable song keys ----
+
+const migratedListeners = new Set<() => void>();
+
+/** Calls `listener` whenever `migrateTrackIds` changed saved songs. Returns an unsubscribe function. */
+export function onTrackIdsMigrated(listener: () => void): () => void {
+  migratedListeners.add(listener);
+  return () => {
+    migratedListeners.delete(listener);
+  };
+}
+
+/** Older versions saved Android's media ID, which is only digits. Keys always start with "file:". */
+const isMediaId = (id: string) => /^\d+$/.test(id);
+
+/**
+ * Rewrites songs saved under their old media ID (playlists, favorites, hidden
+ * songs, the resume queue) to their stable key, for every song still on the
+ * phone. `keyByMediaId` comes from the latest scan. Runs after each scan; does
+ * nothing once everything has been converted.
+ */
+export async function migrateTrackIds(keyByMediaId: Map<string, string>): Promise<void> {
+  const db = await getDb();
+  const inPlaylists = await db.getAllAsync<{ track_id: string }>('SELECT DISTINCT track_id FROM playlist_tracks');
+  const inHidden = await db.getAllAsync<{ track_id: string }>('SELECT track_id FROM hidden_tracks');
+  const resumeRaw = (await db.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'resume'"))?.value;
+
+  const oldIds = [...inPlaylists, ...inHidden]
+    .map((r) => r.track_id)
+    .filter((id) => isMediaId(id) && keyByMediaId.has(id));
+
+  let resume: string | null = null;
+  if (resumeRaw) {
+    try {
+      const saved = JSON.parse(resumeRaw) as { queueIds?: string[]; contextIds?: string[] | null };
+      const convert = (ids: string[]) => ids.map((id) => (isMediaId(id) ? keyByMediaId.get(id) ?? id : id));
+      const queueIds = saved.queueIds ? convert(saved.queueIds) : saved.queueIds;
+      const contextIds = saved.contextIds ? convert(saved.contextIds) : saved.contextIds;
+      if (JSON.stringify(queueIds) !== JSON.stringify(saved.queueIds) ||
+          JSON.stringify(contextIds) !== JSON.stringify(saved.contextIds)) {
+        resume = JSON.stringify({ ...saved, queueIds, contextIds });
+      }
+    } catch {
+      // Unreadable resume state: leave it; the player ignores it.
+    }
+  }
+  if (oldIds.length === 0 && resume == null) return;
+
+  await db.withTransactionAsync(async () => {
+    for (const oldId of new Set(oldIds)) {
+      const key = keyByMediaId.get(oldId)!;
+      // OR IGNORE + DELETE: if the song is already in the playlist under its key, keep that entry.
+      await db.runAsync('UPDATE OR IGNORE playlist_tracks SET track_id = ? WHERE track_id = ?', key, oldId);
+      await db.runAsync('DELETE FROM playlist_tracks WHERE track_id = ?', oldId);
+      await db.runAsync('UPDATE OR IGNORE hidden_tracks SET track_id = ? WHERE track_id = ?', key, oldId);
+      await db.runAsync('DELETE FROM hidden_tracks WHERE track_id = ?', oldId);
+    }
+    if (resume != null) {
+      await db.runAsync("UPDATE settings SET value = ? WHERE key = 'resume'", resume);
+    }
+  });
+  migratedListeners.forEach((listener) => listener());
 }
 
 // ---- Settings ----

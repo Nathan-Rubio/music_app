@@ -4,6 +4,12 @@
  */
 export const CHANGELOG: { title: string; notes: string[] }[] = [
   {
+    title: 'Playlists keep their songs',
+    notes: [
+      'Songs stay in your playlists, favorites and hidden list when you move them to another folder or update their tags',
+    ],
+  },
+  {
     title: 'Resume & hide songs',
     notes: [
       'The app now remembers your queue, song and position, ready to continue',
