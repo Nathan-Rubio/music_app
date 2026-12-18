@@ -1,9 +1,19 @@
 import { AssetField, MediaType, Query } from 'expo-media-library';
 import { MusicScanner } from '../modules/music-scanner';
+import { migrateTrackIds } from './db';
+import { assignKeys } from './songKeys';
 
 export type Track = {
-  /** Android's media ID for the file. Stable across rescans; used in playlists. */
+  /**
+   * Stable key used in playlists, favorites, hidden songs and resume: built from
+   * the file name, so it survives moving the file to another folder and the file
+   * being replaced by a retagged copy (for example by Syncthing). See `assignKeys`.
+   */
   id: string;
+  /** Android's media ID. Changes when a file is moved or replaced. */
+  mediaId: string;
+  /** File name with extension, when Android reports it. */
+  filename: string | null;
   /** content:// URI, playable directly. */
   uri: string;
   title: string;
@@ -29,15 +39,21 @@ export async function scanMusic(): Promise<Track[]> {
     console.warn('Native music scan failed, using basic scan', e);
     tracks = await scanWithMediaLibrary();
   }
-  return tracks
-    .filter((t) => t.durationMs == null || t.durationMs >= MIN_DURATION_MS)
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+  const songs = assignKeys(tracks.filter((t) => t.durationMs == null || t.durationMs >= MIN_DURATION_MS));
+  try {
+    await migrateTrackIds(new Map(songs.map((t) => [t.mediaId, t.id])));
+  } catch (e) {
+    console.warn('Failed to update saved song IDs', e);
+  }
+  return songs.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
 }
 
 async function scanWithNativeModule(): Promise<Track[]> {
   const rows = await MusicScanner!.getTracksAsync();
   return rows.map((row) => ({
-    id: idFromUri(row.uri),
+    id: '',
+    mediaId: idFromUri(row.uri),
+    filename: row.filename,
     uri: row.uri,
     title: row.title?.trim() || titleFromFilename(row.filename),
     artist: row.artist?.trim() || null,
@@ -49,7 +65,9 @@ async function scanWithNativeModule(): Promise<Track[]> {
 async function scanWithMediaLibrary(): Promise<Track[]> {
   const items = await new Query().eq(AssetField.MEDIA_TYPE, MediaType.AUDIO).exeForMetadata();
   return items.map((item) => ({
-    id: idFromUri(item.id),
+    id: '',
+    mediaId: idFromUri(item.id),
+    filename: item.filename,
     uri: item.id,
     title: titleFromFilename(item.filename),
     artist: null,
