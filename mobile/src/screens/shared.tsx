@@ -29,13 +29,25 @@ export function PillButton({
 export function ListHeader({
   caption,
   actions,
+  trailing,
 }: {
   caption: string;
   actions: { label: string; onPress: () => void }[];
+  /** Shown at the right of the caption, e.g. a sort button. */
+  trailing?: { label: string; onPress: () => void };
 }) {
   return (
     <View style={styles.header}>
-      <Text style={styles.caption}>{caption}</Text>
+      <View style={styles.captionRow}>
+        <Text style={[styles.caption, { flex: 1 }]} numberOfLines={1}>
+          {caption}
+        </Text>
+        {trailing && (
+          <Pressable onPress={trailing.onPress} hitSlop={10}>
+            <Text style={styles.trailing}>{trailing.label}</Text>
+          </Pressable>
+        )}
+      </View>
       <View style={styles.actions}>
         {actions.map((a, i) => (
           <PillButton key={a.label} label={a.label} onPress={a.onPress} variant={i === 0 ? 'primary' : 'secondary'} />
@@ -52,5 +64,7 @@ const styles = StyleSheet.create({
   pillText: { color: colors.text, fontSize: 14, fontWeight: '700' },
   header: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 12 },
   caption: { color: colors.muted, fontSize: 13 },
+  captionRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  trailing: { color: colors.text, fontSize: 13, fontWeight: '600' },
   actions: { flexDirection: 'row', gap: 10 },
 });

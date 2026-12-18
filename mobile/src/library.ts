@@ -21,6 +21,12 @@ export type Track = {
   album: string | null;
   /** Length in milliseconds (null if Android hasn't indexed it). */
   durationMs: number | null;
+  /** Position on its album (null if the file has no track number). */
+  trackNo: number | null;
+  /** Disc of a multi-disc album (null if unknown). */
+  discNo: number | null;
+  /** When the file arrived on the phone, in milliseconds since 1970 (null if unknown). */
+  addedAt: number | null;
 };
 
 /** Skip ringtones, notification sounds, voice notes and similar short clips. */
@@ -59,7 +65,17 @@ async function scanWithNativeModule(): Promise<Track[]> {
     artist: row.artist?.trim() || null,
     album: row.album?.trim() || null,
     durationMs: row.durationMs,
+    ...splitTrackNumber(row.trackNumber),
+    addedAt: row.dateAdded != null ? row.dateAdded * 1000 : null,
   }));
+}
+
+/** Android stores disc 2, track 5 as 2005; a plain 5 means track 5 with no disc. */
+function splitTrackNumber(value: number | null): { trackNo: number | null; discNo: number | null } {
+  if (value == null || value <= 0) return { trackNo: null, discNo: null };
+  const trackNo = value % 1000 || null;
+  const disc = Math.floor(value / 1000);
+  return { trackNo, discNo: disc > 0 ? disc : null };
 }
 
 async function scanWithMediaLibrary(): Promise<Track[]> {
@@ -73,6 +89,9 @@ async function scanWithMediaLibrary(): Promise<Track[]> {
     artist: null,
     album: null,
     durationMs: item.duration,
+    trackNo: null,
+    discNo: null,
+    addedAt: item.creationTime ?? item.modificationTime ?? null,
   }));
 }
 

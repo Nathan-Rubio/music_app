@@ -8,7 +8,7 @@ import { useAudioPlaylistStatus } from 'expo-audio';
 import { usePlayer, type RepeatMode } from '../player/PlayerContext';
 import { usePlaylists } from '../playlists';
 import { colors } from '../theme';
-import { Artwork } from './Artwork';
+import { CoverCarousel } from './CoverCarousel';
 import { SeekBar } from './SeekBar';
 import { toast, useTrackMenu } from './TrackMenu';
 
@@ -19,7 +19,8 @@ const CLOSE_VELOCITY = 900;
 
 /**
  * Full-screen "now playing" view. Close it by swiping down on the top half,
- * with the ⌄ button, or with Android's back gesture.
+ * with the ⌄ button, or with Android's back gesture. Swipe the cover sideways
+ * to change song.
  */
 export function FullPlayer({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const { height } = useWindowDimensions();
@@ -72,8 +73,8 @@ function FullPlayerContent({
   swipeGesture: ReturnType<typeof usePanGesture>;
 }) {
   const {
-    playlist, currentTrack, queueLabel, shuffle, repeat,
-    togglePlay, next, previous, seekTo, toggleShuffle, cycleRepeat,
+    playlist, queue, currentTrack, queueLabel, shuffle, repeat,
+    togglePlay, next, previous, previousTrack, seekTo, toggleShuffle, cycleRepeat,
   } = usePlayer();
   const { isFavorite, toggleFavorite } = usePlaylists();
   const status = useAudioPlaylistStatus(playlist);
@@ -114,9 +115,14 @@ function FullPlayerContent({
             </Pressable>
           </View>
 
-          <View style={styles.coverWrap}>
-            <Artwork uri={currentTrack?.uri} size={coverSize} radius={12} />
-          </View>
+          <CoverCarousel
+            queue={queue}
+            current={currentTrack}
+            repeat={repeat}
+            size={coverSize}
+            onNext={next}
+            onPrevious={previousTrack}
+          />
 
           <View style={styles.titleRow}>
             <View style={{ flex: 1 }}>
@@ -195,7 +201,6 @@ const styles = StyleSheet.create({
   headerIcon: { color: colors.text, fontSize: 26 },
   headerCaption: { color: colors.muted, fontSize: 11, letterSpacing: 1, textAlign: 'center' },
   headerTitle: { color: colors.text, fontSize: 14, fontWeight: '600', textAlign: 'center' },
-  coverWrap: { alignItems: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { color: colors.text, fontSize: 22, fontWeight: '700' },
   artist: { color: colors.muted, fontSize: 16, marginTop: 4 },

@@ -43,6 +43,8 @@ type PlayerContextValue = {
   next: () => void;
   /** Restarts the song if more than 3s in, otherwise goes to the previous song. */
   previous: () => void;
+  /** Always goes to the previous song (used when swiping the cover). */
+  previousTrack: () => void;
   seekTo: (seconds: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
@@ -330,6 +332,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     else p.previous();
   }, []);
 
+  const previousTrack = useCallback(() => {
+    restoredSecondsRef.current = null;
+    playlistRef.current.previous();
+  }, []);
+
   const seekTo = useCallback((seconds: number) => {
     restoredSecondsRef.current = null;
     playlistRef.current.seekTo(seconds).catch(() => {});
@@ -461,13 +468,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       togglePlay,
       next,
       previous,
+      previousTrack,
       seekTo,
       toggleShuffle,
       cycleRepeat,
     }),
     [
       tracks, hiddenTracks, hideTrack, unhideTrack, scanning, scanError, rescan, playlist, queue, currentTrack, queueLabel, shuffle, repeat,
-      playFrom, shufflePlay, togglePlay, next, previous, seekTo, toggleShuffle, cycleRepeat,
+      playFrom, shufflePlay, togglePlay, next, previous, previousTrack, seekTo, toggleShuffle, cycleRepeat,
     ],
   );
 

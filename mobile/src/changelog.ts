@@ -4,6 +4,14 @@
  */
 export const CHANGELOG: { title: string; notes: string[] }[] = [
   {
+    title: 'Albums, artists & sorting',
+    notes: [
+      'New Albums and Artists tabs: tap one to see and play its songs',
+      'Sort your songs by title, artist, album or date added: tap "Sort" above the list',
+      'In the full-screen player, swipe the cover left for the next song or right for the previous one',
+    ],
+  },
+  {
     title: 'Playlists keep their songs',
     notes: [
       'Songs stay in your playlists, favorites and hidden list when you move them to another folder or update their tags',
