@@ -14,6 +14,7 @@ import { CoverCarousel } from './CoverCarousel';
 import { EffectsSheet } from './EffectsSheet';
 import { PulsingRing } from './Ring';
 import { SeekBar } from './SeekBar';
+import { OptionsSheet, type SheetOption } from './Sheet';
 import { toast, useTrackMenu } from './TrackMenu';
 
 const REPEAT_LABEL: Record<RepeatMode, string> = { all: 'Repeat all', one: 'Repeat one', off: 'Repeat off' };
@@ -178,6 +179,7 @@ function FullPlayerContent({
         <ModeButton label={shuffle ? 'Shuffle on' : 'Shuffle off'} active={shuffle} onPress={toggleShuffle} />
         <ModeButton label={REPEAT_LABEL[repeat]} active={repeat !== 'off'} onPress={cycleRepeat} />
         {AudioEffects ? <EffectsButton /> : null}
+        {AudioEffects ? <SleepButton /> : null}
       </View>
 
       {menu.element}
@@ -192,8 +194,45 @@ function EffectsButton() {
   const on = effectsActive(effects);
   return (
     <>
-      <ModeButton label={on ? 'Effects on' : 'Effects'} active={on} onPress={() => setOpen(true)} />
+      <ModeButton label="Effects" active={on} onPress={() => setOpen(true)} />
       <EffectsSheet visible={open} effects={effects} onChange={setEffects} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+const SLEEP_MINUTES = [15, 30, 45, 60, 90];
+
+function SleepButton() {
+  const { sleepTimer, setSleepTimer } = usePlayer();
+  const [open, setOpen] = useState(false);
+
+  // Keep the minutes on the button up to date while the player is open.
+  const [now, setNow] = useState(Date.now);
+  const endsAt = sleepTimer && sleepTimer !== 'endOfSong' ? sleepTimer.endsAt : null;
+  useEffect(() => {
+    if (endsAt == null) return;
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(interval);
+  }, [endsAt]);
+
+  // Short, so that all the buttons keep fitting on one line.
+  const label =
+    endsAt != null
+      ? `${Math.max(1, Math.ceil((endsAt - now) / 60_000))} min`
+      : sleepTimer === 'endOfSong'
+        ? 'At end'
+        : 'Sleep';
+  const options: SheetOption[] = [
+    ...(sleepTimer ? [{ label: 'Turn off', onPress: () => setSleepTimer(null), destructive: true }] : []),
+    { label: 'End of this song', onPress: () => setSleepTimer('endOfSong') },
+    ...SLEEP_MINUTES.map((m) => ({ label: `${m} minutes`, onPress: () => setSleepTimer(m) })),
+  ];
+
+  return (
+    <>
+      <ModeButton label={label} active={sleepTimer != null} onPress={() => setOpen(true)} />
+      <OptionsSheet visible={open} title="Stop the music after" options={options} onClose={() => setOpen(false)} />
     </>
   );
 }
@@ -248,9 +287,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   playText: { color: colors.background, fontSize: 24, fontWeight: '700' },
-  modes: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 10 },
+  modes: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 6 },
   mode: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,

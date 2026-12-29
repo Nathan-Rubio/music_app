@@ -8,9 +8,11 @@ import {
 } from 'expo-audio';
 import { scanMusic, shuffled, type Track } from '../library';
 import { getHiddenTrackIds, getSetting, onTrackIdsMigrated, setSetting, setTrackHidden } from '../db';
-import { getArtwork } from '../artwork';
+import { forgetArtwork, getArtwork } from '../artwork';
+import { refreshQueue } from '../queue';
 import { NO_EFFECTS, parseEffects, pitchOf, type Effects } from '../effects';
 import { AudioEffects } from '../../modules/audio-effects';
+import { MusicScanner } from '../../modules/music-scanner';
 
 export type RepeatMode = 'all' | 'one' | 'off';
 
@@ -50,7 +52,14 @@ type PlayerContextValue = {
   seekTo: (seconds: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+
+  sleepTimer: SleepTimer | null;
+  /** Minutes until the music fades out, the end of the song, or null to turn it off. */
+  setSleepTimer: (after: number | 'endOfSong' | null) => void;
 };
+
+/** When the music will pause by itself: a time (ms since 1970), or the end of the song. */
+export type SleepTimer = { endsAt: number } | 'endOfSong';
 
 type EffectsContextValue = {
   /** Speed, reverb and bass. Kept for every song until changed. */
@@ -115,6 +124,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // A scan may rename hidden songs to their stable keys.
     return onTrackIdsMigrated(loadHidden);
   }, [rescan]);
+
+  // Songs added, retagged or removed while the app is open (for example by
+  // Syncthing) show up by themselves, without the loading indicator.
+  useEffect(() => {
+    let running = false;
+    let again = false;
+    const update = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      try {
+        do {
+          again = false;
+          const found = await scanMusic();
+          forgetArtwork();
+          setAllTracks((old) => (JSON.stringify(old) === JSON.stringify(found) ? old : found));
+        } while (again);
+      } catch (e) {
+        console.warn('Automatic rescan failed', e);
+      } finally {
+        running = false;
+      }
+    };
+    const sub = MusicScanner?.addListener('onLibraryChanged', update);
+    return () => sub?.remove();
+  }, []);
 
   const hiddenSet = useMemo(() => new Set(hiddenIds ?? []), [hiddenIds]);
   const tracks = useMemo(() => allTracks.filter((t) => !hiddenSet.has(t.id)), [allTracks, hiddenSet]);
@@ -257,6 +294,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         loop: LOOP_FOR[repeatRef.current],
       });
       applySpeed(next);
+      AudioEffects?.setSleepTargetAsync(next).catch(() => {});
       if (index > 0) next.skipTo(index);
       if (options.seconds) next.seekTo(options.seconds).catch(() => {});
       if (options.autoplay !== false) next.play();
@@ -288,6 +326,41 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [applySpeed],
   );
 
+  /** Bring the queue up to date with the library, without interrupting the music. */
+  const libraryRef = useRef<Map<string, Track> | null>(null);
+  const updateQueue = useCallback(() => {
+    const library = libraryRef.current;
+    const index = currentIndexRef.current;
+    if (!library || index == null) return;
+    const { queue: updated, edits } = refreshQueue(queueRef.current, index, library);
+    const p = playlistRef.current;
+    for (const edit of edits) {
+      if (edit.type === 'replace') {
+        p.insert(library.get(queueRef.current[edit.index].id)!.uri, edit.index);
+        p.remove(edit.index + 1);
+      } else {
+        p.remove(edit.index);
+      }
+    }
+    const context = contextRef.current;
+    if (context) {
+      const songs = context.tracks.map((t) => library.get(t.id)).filter((t): t is Track => t != null);
+      contextRef.current = { ...context, tracks: songs };
+    }
+    const changed = updated.length !== queueRef.current.length || updated.some((t, i) => t !== queueRef.current[i]);
+    if (!changed) return;
+    queueRef.current = updated;
+    setQueue(updated);
+  }, []);
+  const updateQueueRef = useRef(updateQueue);
+  updateQueueRef.current = updateQueue;
+
+  useEffect(() => {
+    if (!scannedOnce) return;
+    libraryRef.current = new Map(allTracks.map((t) => [t.id, t]));
+    updateQueue();
+  }, [allTracks, scannedOnce, updateQueue]);
+
   /**
    * Make sure the current playlist owns the notification before playing. A
    * restored (not yet played) queue doesn't, so it doesn't show a notification
@@ -310,6 +383,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const sub = playlist.addListener('trackChanged', ({ currentIndex: index }) => {
       currentIndexRef.current = index;
       setCurrentIndex(index);
+      updateQueueRef.current(); // the previous song may have been waiting for this
       const track = queueRef.current[index];
       saveResumeRef.current();
       if (track && lockOwnerRef.current === playlist.id) {
@@ -433,6 +507,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setSetting('repeat', mode).catch(() => {});
   }, []);
 
+  // ---- Sleep timer ----
+  const [sleepTimer, setSleepTimerState] = useState<SleepTimer | null>(null);
+
+  const setSleepTimer = useCallback((after: number | 'endOfSong' | null) => {
+    const ms = after === null ? null : after === 'endOfSong' ? -1 : after * 60_000;
+    AudioEffects?.setSleepTimerAsync(ms)
+      .then(() => setSleepTimerState(ms === null ? null : ms < 0 ? 'endOfSong' : { endsAt: Date.now() + ms }))
+      .catch((e) => console.warn('Failed to set the sleep timer', e));
+  }, []);
+
+  useEffect(() => {
+    const sub = AudioEffects?.addListener('onSleepTimerFinished', () => {
+      setSleepTimerState(null);
+      saveResumeRef.current();
+    });
+    return () => {
+      sub?.remove();
+      AudioEffects?.setSleepTimerAsync(null).catch(() => {});
+    };
+  }, []);
+
   // ---- Resume where you left off ----
   // The queue, current song and position are saved to the database while you
   // listen, and restored (paused) the next time the app starts.
@@ -533,10 +628,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       seekTo,
       toggleShuffle,
       cycleRepeat,
+      sleepTimer,
+      setSleepTimer,
     }),
     [
       tracks, hiddenTracks, hideTrack, unhideTrack, scanning, scanError, rescan, playlist, queue, currentTrack, queueLabel, shuffle, repeat,
-      playFrom, shufflePlay, togglePlay, next, previous, previousTrack, seekTo, toggleShuffle, cycleRepeat,
+      playFrom, shufflePlay, togglePlay, next, previous, previousTrack, seekTo, toggleShuffle, cycleRepeat, sleepTimer, setSleepTimer,
     ],
   );
 

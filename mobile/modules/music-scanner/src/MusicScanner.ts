@@ -1,4 +1,4 @@
-import { requireOptionalNativeModule } from 'expo';
+import { requireOptionalNativeModule, type NativeModule } from 'expo';
 
 export type ScannedTrack = {
   /** content:// URI: stable ID and directly playable. */
@@ -15,7 +15,12 @@ export type ScannedTrack = {
   dateAdded: number | null;
 };
 
-type MusicScannerModule = {
+type MusicScannerEvents = {
+  /** Audio files were added, changed or removed (sent once things have been quiet for a moment). */
+  onLibraryChanged: () => void;
+};
+
+type MusicScannerModule = InstanceType<typeof NativeModule<MusicScannerEvents>> & {
   getTracksAsync(): Promise<ScannedTrack[]>;
   getArtworkAsync(uri: string, size: number): Promise<string | null>;
 };

@@ -9,11 +9,15 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-/** Reverb, bass, speed and pitch for expo-audio playlists. */
+/** Reverb, bass, speed, pitch and the sleep timer for expo-audio playlists. */
 @OptIn(UnstableApi::class)
 class AudioEffectsModule : Module() {
+  private val sleepTimer = SleepTimer { sendEvent("onSleepTimerFinished", emptyMap()) }
+
   override fun definition() = ModuleDefinition {
     Name("AudioEffects")
+
+    Events("onSleepTimerFinished")
 
     // Runs before any JavaScript, so every playlist gets the processor.
     OnCreate {
@@ -29,6 +33,20 @@ class AudioEffectsModule : Module() {
     /** Speed and pitch multipliers (1 = normal) of one playlist. */
     AsyncFunction("setSpeedAsync") { playlist: AudioPlaylist, speed: Float, pitch: Float ->
       playlist.ref.playbackParameters = PlaybackParameters(speed.coerceIn(0.25f, 2f), pitch.coerceIn(0.25f, 2f))
+    }.runOnQueue(Queues.MAIN)
+
+    /** Which playlist the sleep timer pauses. */
+    AsyncFunction("setSleepTargetAsync") { playlist: AudioPlaylist ->
+      sleepTimer.attach(playlist.ref)
+    }.runOnQueue(Queues.MAIN)
+
+    /** Milliseconds until the music pauses, -1 for the end of the song, or null to turn it off. */
+    AsyncFunction("setSleepTimerAsync") { durationMs: Double? ->
+      when {
+        durationMs == null -> sleepTimer.cancel()
+        durationMs < 0 -> sleepTimer.startAtEndOfSong()
+        else -> sleepTimer.startAfter(durationMs.toLong())
+      }
     }.runOnQueue(Queues.MAIN)
   }
 }

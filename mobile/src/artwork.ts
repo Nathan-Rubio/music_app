@@ -7,6 +7,11 @@ import { MusicScanner } from '../modules/music-scanner';
  */
 const cache = new Map<string, Promise<string | null>>();
 
+/** Call when songs changed, so new covers are picked up. */
+export function forgetArtwork() {
+  cache.clear();
+}
+
 export function getArtwork(uri: string, sizePx: number): Promise<string | null> {
   if (!MusicScanner) return Promise.resolve(null);
   const key = `${uri}|${sizePx}`;
