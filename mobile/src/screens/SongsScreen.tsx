@@ -1,9 +1,10 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { usePlayer } from '../player/PlayerContext';
 import { usePlaylists } from '../playlists';
 import { ROW_HEIGHT, TrackRow } from '../components/TrackRow';
 import { useTrackMenu } from '../components/TrackMenu';
+import { PulsingRing } from '../components/Ring';
 import { ListHeader, PillButton } from './shared';
 import { colors } from '../theme';
 import type { Track } from '../library';
@@ -78,7 +79,8 @@ export function SongsScreen() {
   if (scanning && tracks.length === 0) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.accent} />
+        <PulsingRing size={120} active />
+        <Text style={styles.loading}>Finding your music…</Text>
       </View>
     );
   }
@@ -167,6 +169,7 @@ function normalize(text: string): string {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 },
   body: { color: colors.muted, fontSize: 15, textAlign: 'center', lineHeight: 22, padding: 32 },
+  loading: { color: colors.muted, fontSize: 15 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',

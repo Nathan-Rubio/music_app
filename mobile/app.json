@@ -2,7 +2,7 @@
   "expo": {
     "name": "Offline Music",
     "slug": "offline-music",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -12,13 +12,12 @@
     "android": {
       "package": "com.offlinemusic.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#131313",
         "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
@@ -61,7 +60,7 @@
       "expo-sqlite",
       "expo-image"
     ],
-    "backgroundColor": "#0f1115",
+    "backgroundColor": "#131313",
     "runtimeVersion": {
       "policy": "appVersion"
     },

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { PixelRatio, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -35,9 +35,30 @@ export function CoverCarousel({
   onNext: () => void;
   onPrevious: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const width = PixelRatio.roundToNearestPixel(useWindowDimensions().width);
   const { previous, next } = neighbours(queue, current, repeat);
+
+  // Covers sit in numbered places along an endless row, and changing song moves
+  // the row by one place. A cover never changes place, so nothing has to be put
+  // back in the middle afterwards (doing that made the cover flicker).
+  const swiped = useRef<'next' | 'previous' | null>(null);
+  const [spot, setSpot] = useState({ place: 0, id: current?.id, previousId: previous?.id, nextId: next?.id });
+  let place = spot.place;
+  if (current?.id !== spot.id) {
+    const isNext = current != null && current.id === spot.nextId;
+    const isPrevious = current != null && current.id === spot.previousId;
+    // With two songs, the same one is on both sides: go by the swipe.
+    if (isNext && !(isPrevious && swiped.current === 'previous')) place += 1;
+    else if (isPrevious) place -= 1;
+  }
+  if (current?.id !== spot.id || previous?.id !== spot.previousId || next?.id !== spot.nextId) {
+    setSpot({ place, id: current?.id, previousId: previous?.id, nextId: next?.id });
+  }
+
   const translateX = useSharedValue(0);
+  const base = useSharedValue(0);
+  /** True from the end of a swipe until the player has changed song. */
+  const waiting = useSharedValue(false);
   const hasNext = useSharedValue(next != null);
   const hasPrevious = useSharedValue(previous != null);
   useEffect(() => {
@@ -45,22 +66,29 @@ export function CoverCarousel({
     hasPrevious.value = previous != null;
   }, [next, previous, hasNext, hasPrevious]);
 
-  // Once the song changes, the cover that slid in is now the current one: recentre.
+  // After a swipe the row is already there; after a button or the end of a song it slides over.
   const currentId = current?.id ?? null;
   const currentIdRef = useRef(currentId);
   useEffect(() => {
     currentIdRef.current = currentId;
-    translateX.value = 0;
-  }, [currentId, translateX]);
+    swiped.current = null;
+    waiting.value = false;
+    base.value = -place * width;
+    translateX.value = withTiming(-place * width, { duration: 220 });
+  }, [currentId, place, width, base, waiting, translateX]);
 
   /** Runs on the JS thread after the cover has slid away. */
   const go = (direction: 'next' | 'previous') => {
     const before = currentIdRef.current;
+    swiped.current = direction;
     if (direction === 'next') onNext();
     else onPrevious();
     // If the player didn't move (end of the queue, an error), slide back.
     setTimeout(() => {
-      if (currentIdRef.current === before) translateX.value = withSpring(0, { damping: 20, stiffness: 220 });
+      if (currentIdRef.current !== before) return;
+      swiped.current = null;
+      waiting.value = false;
+      translateX.value = withSpring(base.value, { damping: 20, stiffness: 220 });
     }, 800);
   };
 
@@ -69,33 +97,36 @@ export function CoverCarousel({
     failOffsetY: [-20, 20], // …and leave vertical drags to the swipe-down-to-close gesture
     onUpdate: (e) => {
       'worklet';
+      if (waiting.value) return;
       const goingNext = e.translationX < 0;
       const allowed = goingNext ? hasNext.value : hasPrevious.value;
-      translateX.value = allowed ? e.translationX : e.translationX * EDGE_RESISTANCE;
+      translateX.value = base.value + (allowed ? e.translationX : e.translationX * EDGE_RESISTANCE);
     },
     onDeactivate: (e) => {
       'worklet';
+      if (waiting.value) return;
       const goingNext = e.translationX < 0;
       const far = Math.abs(e.translationX) > width * SWITCH_SHARE;
       const flick = Math.abs(e.velocityX) > FLICK_VELOCITY && Math.sign(e.velocityX) === Math.sign(e.translationX);
       const allowed = goingNext ? hasNext.value : hasPrevious.value;
       if (allowed && (far || flick)) {
-        translateX.value = withTiming(goingNext ? -width : width, { duration: 180 }, (finished) => {
+        waiting.value = true;
+        const target = base.value + (goingNext ? -width : width);
+        translateX.value = withTiming(target, { duration: 180 }, (finished) => {
           if (finished) scheduleOnRN(go, goingNext ? 'next' : 'previous');
         });
       } else {
-        translateX.value = withSpring(0, { damping: 20, stiffness: 220 });
+        translateX.value = withSpring(base.value, { damping: 20, stiffness: 220 });
       }
     },
   });
 
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: translateX.value }] }));
 
-  // Keyed by song, so when the next song becomes current its cover isn't reloaded.
-  const slides: { track: Track; offset: number; key: string }[] = [];
-  if (previous) slides.push({ track: previous, offset: -width, key: previous.id });
-  if (current) slides.push({ track: current, offset: 0, key: current.id });
-  if (next) slides.push({ track: next, offset: width, key: next.id === previous?.id ? `${next.id}#next` : next.id });
+  const slides: { track: Track; place: number }[] = [];
+  if (previous) slides.push({ track: previous, place: place - 1 });
+  if (current) slides.push({ track: current, place });
+  if (next) slides.push({ track: next, place: place + 1 });
 
   return (
     <GestureDetector gesture={swipe}>
@@ -105,7 +136,7 @@ export function CoverCarousel({
             <Artwork uri={undefined} size={size} radius={12} />
           ) : (
             slides.map((s) => (
-              <View key={s.key} style={[styles.slide, { left: s.offset }]}>
+              <View key={`${s.place}:${s.track.id}`} style={[styles.slide, { left: s.place * width }]}>
                 <Artwork uri={s.track.uri} size={size} radius={12} />
               </View>
             ))

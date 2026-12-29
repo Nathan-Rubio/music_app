@@ -42,6 +42,14 @@ The app downloads it the next time it opens with internet, and uses it from the 
 new build. Bump `version` and `android.versionCode` in `app.json` first, so old builds never
 receive updates meant for the new one, then run the build command above.
 
+### Sound effects and the expo-audio patch
+
+Reverb and bass run in `modules/audio-effects` (the sound itself is in `EffectsEngine.java`).
+expo-audio has no way to add audio processing, so `patches/expo-audio+*.patch` adds a small hook.
+`npm install` applies it, and `package.json` tells Expo to build expo-audio from source so the
+patch is used. When upgrading expo-audio, check that the patch still applies and that the media3
+version in `modules/audio-effects/android/build.gradle` matches expo-audio's.
+
 ## Develop locally (needs Android Studio + a phone with USB debugging)
 
 ```bash

@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.audioeffects'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.audioeffects"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // Needs our patch (patches/expo-audio+*.patch), so expo-audio is built from source.
+  implementation project(':expo-audio')
+
+  // Keep in step with expo-audio's own media3 version.
+  def androidxMedia3Version = "1.9.1"
+  implementation "androidx.media3:media3-common:$androidxMedia3Version"
+  implementation "androidx.media3:media3-exoplayer:$androidxMedia3Version"
+}

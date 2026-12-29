@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors } from '../theme';
+import { colors, gradients } from '../theme';
 
 export function PillButton({
   label,
@@ -59,7 +59,7 @@ export function ListHeader({
 
 const styles = StyleSheet.create({
   pill: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, alignItems: 'center' },
-  pillPrimary: { backgroundColor: colors.accent },
+  pillPrimary: { backgroundImage: gradients.horizontal },
   pillSecondary: { borderWidth: 1, borderColor: colors.border },
   pillText: { color: colors.text, fontSize: 14, fontWeight: '700' },
   header: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 12 },

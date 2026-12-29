@@ -9,6 +9,8 @@ import {
 import { scanMusic, shuffled, type Track } from '../library';
 import { getHiddenTrackIds, getSetting, onTrackIdsMigrated, setSetting, setTrackHidden } from '../db';
 import { getArtwork } from '../artwork';
+import { NO_EFFECTS, parseEffects, pitchOf, type Effects } from '../effects';
+import { AudioEffects } from '../../modules/audio-effects';
 
 export type RepeatMode = 'all' | 'one' | 'off';
 
@@ -50,7 +52,15 @@ type PlayerContextValue = {
   cycleRepeat: () => void;
 };
 
+type EffectsContextValue = {
+  /** Speed, reverb and bass. Kept for every song until changed. */
+  effects: Effects;
+  setEffects: (effects: Effects) => void;
+};
+
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+/** Separate, because it changes many times per second while dragging the effects pad. */
+const EffectsContext = createContext<EffectsContextValue | null>(null);
 
 const LOCK_SCREEN_OPTIONS = {
   showNextTrack: true,
@@ -150,6 +160,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }).catch((e) => console.warn('Failed to set audio mode', e));
   }, []);
 
+  // ---- Sound effects ----
+  const [effects, setEffectsState] = useState<Effects>(NO_EFFECTS);
+  const effectsRef = useRef(effects);
+  const speedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSpeedChange = useRef(0);
+  const effectsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // ---- Playback ----
   const [playlist, setPlaylist] = useState<AudioPlaylist>(() =>
     createAudioPlaylist({ sources: [], loop: 'all' }),
@@ -180,6 +197,49 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Release the native player when the app closes.
   useEffect(() => () => playlistRef.current.release(), []);
 
+  /** Speed belongs to one native playlist, so it's set again on each new one. */
+  const applySpeed = useCallback((p: AudioPlaylist) => {
+    const e = effectsRef.current;
+    AudioEffects?.setSpeedAsync(p, e.speed, pitchOf(e)).catch((err) => console.warn('Failed to set speed', err));
+  }, []);
+
+  const setEffects = useCallback(
+    (e: Effects) => {
+      effectsRef.current = e;
+      setEffectsState(e);
+      AudioEffects?.setAmounts(e.reverb, e.bass);
+      // While dragging, change the speed a few times per second at most: each
+      // change makes the player finish the sound it already prepared. The
+      // timer makes sure the last position always gets applied.
+      if (speedTimer.current) clearTimeout(speedTimer.current);
+      const now = Date.now();
+      if (now - lastSpeedChange.current >= SPEED_INTERVAL_MS) {
+        lastSpeedChange.current = now;
+        applySpeed(playlistRef.current);
+      } else {
+        speedTimer.current = setTimeout(() => {
+          lastSpeedChange.current = Date.now();
+          applySpeed(playlistRef.current);
+        }, SPEED_INTERVAL_MS);
+      }
+      if (effectsSaveTimer.current) clearTimeout(effectsSaveTimer.current);
+      effectsSaveTimer.current = setTimeout(() => {
+        setSetting(EFFECTS_KEY, JSON.stringify(effectsRef.current)).catch(() => {});
+      }, 500);
+    },
+    [applySpeed],
+  );
+
+  // Bring back the effects from last time.
+  useEffect(() => {
+    if (!AudioEffects) return;
+    getSetting(EFFECTS_KEY)
+      .then((raw) => {
+        if (raw && effectsRef.current === NO_EFFECTS) setEffects(parseEffects(raw));
+      })
+      .catch((e) => console.warn('Failed to load effects', e));
+  }, [setEffects]);
+
   /** Replace the native playlist with `order`, starting at `index`. */
   const loadQueue = useCallback(
     (
@@ -196,6 +256,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         sources: order.map((t) => t.uri),
         loop: LOOP_FOR[repeatRef.current],
       });
+      applySpeed(next);
       if (index > 0) next.skipTo(index);
       if (options.seconds) next.seekTo(options.seconds).catch(() => {});
       if (options.autoplay !== false) next.play();
@@ -224,7 +285,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         showArtworkOnLockScreen(next, order[index], () => queueRef.current[currentIndexRef.current ?? -1]);
       }
     },
-    [],
+    [applySpeed],
   );
 
   /**
@@ -479,7 +540,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+  const effectsValue = useMemo(() => ({ effects, setEffects }), [effects, setEffects]);
+
+  return (
+    <PlayerContext.Provider value={value}>
+      <EffectsContext.Provider value={effectsValue}>{children}</EffectsContext.Provider>
+    </PlayerContext.Provider>
+  );
+}
+
+export function useEffects(): EffectsContextValue {
+  const value = useContext(EffectsContext);
+  if (!value) throw new Error('useEffects must be used inside <PlayerProvider>');
+  return value;
 }
 
 export function usePlayer(): PlayerContextValue {
@@ -489,6 +562,8 @@ export function usePlayer(): PlayerContextValue {
 }
 
 const RESUME_KEY = 'resume';
+const EFFECTS_KEY = 'effects';
+const SPEED_INTERVAL_MS = 120;
 
 type ResumeState = {
   queueIds: string[];

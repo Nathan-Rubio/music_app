@@ -3,7 +3,8 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Updates from 'expo-updates';
 import { getSetting, setSetting } from '../db';
 import { CHANGELOG } from '../changelog';
-import { colors } from '../theme';
+import { colors, gradients } from '../theme';
+import { Ring } from './Ring';
 
 const LAST_SEEN_KEY = 'lastSeenUpdateId';
 
@@ -83,7 +84,7 @@ function Notice({
     <Modal visible transparent animationType="fade" onRequestClose={close}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.badge}>♪</Text>
+          <Ring size={72} />
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.message}>{message}</Text>
           {notes && notes.length > 0 && (
@@ -117,24 +118,13 @@ function Notice({
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.backdrop, justifyContent: 'center', padding: 28 },
   card: { backgroundColor: colors.surface, borderRadius: 20, padding: 24, alignItems: 'center', gap: 10 },
-  badge: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.accent,
-    color: colors.background,
-    fontSize: 26,
-    textAlign: 'center',
-    textAlignVertical: 'center',
-    overflow: 'hidden',
-  },
   title: { color: colors.text, fontSize: 20, fontWeight: '700', marginTop: 4 },
   message: { color: colors.muted, fontSize: 15, textAlign: 'center', lineHeight: 21 },
   notes: { alignSelf: 'stretch', gap: 6, marginTop: 4 },
   note: { color: colors.text, fontSize: 14, lineHeight: 20 },
   buttons: { flexDirection: 'row', gap: 12, marginTop: 10, alignSelf: 'stretch' },
   button: { flex: 1, paddingVertical: 12, borderRadius: 999, alignItems: 'center' },
-  primary: { backgroundColor: colors.accent },
+  primary: { backgroundImage: gradients.horizontal },
   primaryText: { color: colors.background, fontSize: 15, fontWeight: '700' },
   secondary: { borderWidth: 1, borderColor: colors.border },
   secondaryText: { color: colors.text, fontSize: 15, fontWeight: '600' },
