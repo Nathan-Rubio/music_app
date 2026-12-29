@@ -13,22 +13,30 @@ index bf3f9c5..ee2a7c3 100644
      .setHandleAudioBecomingNoisy(true)
 diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/PlaylistAudioProcessors.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/PlaylistAudioProcessors.kt
 new file mode 100644
-index 0000000..edcc970
+index 0000000..10b17b8
 --- /dev/null
 +++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/PlaylistAudioProcessors.kt
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,45 @@
 +package expo.modules.audio
 +
 +import android.content.Context
++import androidx.media3.common.Format
 +import androidx.media3.common.audio.AudioProcessor
 +import androidx.media3.common.util.UnstableApi
 +import androidx.media3.exoplayer.DefaultRenderersFactory
 +import androidx.media3.exoplayer.audio.AudioSink
 +import androidx.media3.exoplayer.audio.DefaultAudioSink
++import androidx.media3.exoplayer.audio.ForwardingAudioSink
 +
 +/** Lets the app add its own audio processing to every playlist created afterwards. */
 +@UnstableApi
 +object PlaylistAudioProcessors {
++  /** Implement on a processor to hear which song the next audio belongs to. */
++  interface SongListener {
++    /** `format.metadata` has the file's tags. */
++    fun onSong(format: Format)
++  }
++
 +  @Volatile
 +  var factory: (() -> Array<AudioProcessor>)? = null
 +
@@ -37,10 +45,20 @@ index 0000000..edcc970
 +      context: Context,
 +      enableFloatOutput: Boolean,
 +      enableAudioOutputPlaybackParams: Boolean
-+    ): AudioSink = DefaultAudioSink.Builder(context)
-+      .setEnableFloatOutput(enableFloatOutput)
-+      .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-+      .apply { factory?.let { setAudioProcessors(it()) } }
-+      .build()
++    ): AudioSink {
++      val processors = factory?.invoke() ?: emptyArray()
++      val sink = DefaultAudioSink.Builder(context)
++        .setEnableFloatOutput(enableFloatOutput)
++        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
++        .setAudioProcessors(processors)
++        .build()
++      return object : ForwardingAudioSink(sink) {
++        // Called for every song, after all audio of the previous one was handed over.
++        override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
++          processors.forEach { (it as? SongListener)?.onSong(inputFormat) }
++          super.configure(inputFormat, specifiedBufferSize, outputChannels)
++        }
++      }
++    }
 +  }
 +}

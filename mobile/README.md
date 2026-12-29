@@ -44,7 +44,8 @@ receive updates meant for the new one, then run the build command above.
 
 ### Sound effects and the expo-audio patch
 
-Reverb and bass run in `modules/audio-effects` (the sound itself is in `EffectsEngine.java`).
+Reverb, bass, the equalizer and even volume run in `modules/audio-effects` (the sound itself is in `EffectsEngine.java`).
+Even volume reads each file's ReplayGain tags (`SongLoudness.kt`); songs without them are left alone.
 expo-audio has no way to add audio processing, so `patches/expo-audio+*.patch` adds a small hook.
 `npm install` applies it, and `package.json` tells Expo to build expo-audio from source so the
 patch is used. When upgrading expo-audio, check that the patch still applies and that the media3

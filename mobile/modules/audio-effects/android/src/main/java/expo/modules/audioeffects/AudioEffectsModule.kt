@@ -9,7 +9,7 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-/** Reverb, bass, speed, pitch and the sleep timer for expo-audio playlists. */
+/** Reverb, bass, equalizer, even volume, speed, pitch and the sleep timer for expo-audio playlists. */
 @OptIn(UnstableApi::class)
 class AudioEffectsModule : Module() {
   private val sleepTimer = SleepTimer { sendEvent("onSleepTimerFinished", emptyMap()) }
@@ -28,6 +28,16 @@ class AudioEffectsModule : Module() {
     Function("setAmounts") { reverb: Float, bass: Float ->
       EffectsSettings.reverb = reverb.coerceIn(0f, 1f)
       EffectsSettings.bass = bass.coerceIn(0f, 1f)
+    }
+
+    /** Decibels per band, -12 to 12. Applies to all playlists, now and later. */
+    Function("setEqualizer") { bands: List<Float> ->
+      EffectsSettings.bands = bands.toFloatArray()
+    }
+
+    /** Play every song at a similar volume, using the loudness saved in its tags. */
+    Function("setEvenVolume") { on: Boolean ->
+      EffectsSettings.evenVolume = on
     }
 
     /** Speed and pitch multipliers (1 = normal) of one playlist. */

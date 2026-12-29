@@ -14,6 +14,7 @@ import { CoverCarousel } from './CoverCarousel';
 import { EffectsSheet } from './EffectsSheet';
 import { PulsingRing } from './Ring';
 import { SeekBar } from './SeekBar';
+import { eqActive } from '../equalizer';
 import { OptionsSheet, type SheetOption } from './Sheet';
 import { toast, useTrackMenu } from './TrackMenu';
 
@@ -189,9 +190,9 @@ function FullPlayerContent({
 
 /** On its own, so dragging the effects pad only redraws this and not the whole player. */
 function EffectsButton() {
-  const { effects, setEffects } = useEffects();
+  const { effects, setEffects, equalizer } = useEffects();
   const [open, setOpen] = useState(false);
-  const on = effectsActive(effects);
+  const on = effectsActive(effects) || eqActive(equalizer);
   return (
     <>
       <ModeButton label="Effects" active={on} onPress={() => setOpen(true)} />

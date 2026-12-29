@@ -8,11 +8,12 @@ import { scheduleOnRN } from 'react-native-worklets';
 import Slider from '@react-native-community/slider';
 import { EFFECT_PRESETS, NO_EFFECTS, effectsToPad, padToEffects, sameSound, type Effects } from '../effects';
 import { colors, gradients } from '../theme';
+import { EqualizerPane } from './EqualizerPane';
 
 const PAD_HEIGHT = 220;
 const DOUBLE_TAP_MS = 320;
 
-/** Sound effects: drag the pad for speed and reverb, plus bass, pitch and presets. */
+/** Drag the pad for speed and reverb, plus bass, pitch and presets. The equalizer is on a second tab. */
 export function EffectsSheet({
   visible,
   effects,
@@ -24,6 +25,7 @@ export function EffectsSheet({
   onChange: (effects: Effects) => void;
   onClose: () => void;
 }) {
+  const [pane, setPane] = useState<'effects' | 'equalizer'>('effects');
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       {/* Gestures inside a Modal need their own root. */}
@@ -31,67 +33,78 @@ export function EffectsSheet({
         <Pressable style={styles.backdrop} onPress={onClose} />
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>Sound effects</Text>
+            <View style={styles.tabs}>
+              {(['effects', 'equalizer'] as const).map((name) => (
+                <Pressable key={name} onPress={() => setPane(name)} hitSlop={8} accessibilityRole="tab">
+                  <Text style={[styles.title, pane !== name && { color: colors.muted }]}>
+                    {name === 'effects' ? 'Effects' : 'Equalizer'}
+                  </Text>
+                  <View style={[styles.tabLine, pane === name && styles.tabLineActive]} />
+                </Pressable>
+              ))}
+            </View>
             <Pressable onPress={onClose} hitSlop={12}>
               <Text style={styles.done}>Done</Text>
             </Pressable>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0 }}
-            contentContainerStyle={styles.presets}
-          >
-            {EFFECT_PRESETS.map((preset) => {
-              const active = sameSound(preset.effects, effects);
-              return (
-                <Pressable
-                  key={preset.label}
-                  onPress={() => onChange(preset.effects)}
-                  style={[styles.preset, active && styles.presetActive]}
-                >
-                  <Text style={[styles.presetText, active && { color: colors.background }]}>{preset.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          {pane === 'equalizer' ? <EqualizerPane /> : <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={styles.presets}
+            >
+              {EFFECT_PRESETS.map((preset) => {
+                const active = sameSound(preset.effects, effects);
+                return (
+                  <Pressable
+                    key={preset.label}
+                    onPress={() => onChange(preset.effects)}
+                    style={[styles.preset, active && styles.presetActive]}
+                  >
+                    <Text style={[styles.presetText, active && { color: colors.background }]}>{preset.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
-          <View style={styles.values}>
-            <Text style={styles.value}>Speed {effects.speed.toFixed(2)}×</Text>
-            <Text style={styles.value}>Reverb {Math.round(effects.reverb * 100)}%</Text>
-          </View>
-          <EffectsPad effects={effects} onChange={onChange} />
-          <Text style={styles.hint}>Drag sideways for speed, up for reverb. Double-tap to reset.</Text>
-
-          <View style={styles.row}>
-            <Text style={styles.label}>Bass</Text>
-            <Slider
-              style={styles.slider}
-              minimumValue={0}
-              maximumValue={1}
-              step={0.05}
-              value={effects.bass}
-              onValueChange={(bass) => onChange({ ...effects, bass: Math.round(bass * 100) / 100 })}
-              minimumTrackTintColor={colors.accent}
-              maximumTrackTintColor={colors.border}
-              thumbTintColor={colors.accent}
-            />
-            <Text style={styles.percent}>{Math.round(effects.bass * 100)}%</Text>
-          </View>
-
-          <View style={styles.row}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.label}>Pitch follows speed</Text>
-              <Text style={styles.hint}>Slower sounds deeper, faster sounds higher</Text>
+            <View style={styles.values}>
+              <Text style={styles.value}>Speed {effects.speed.toFixed(2)}×</Text>
+              <Text style={styles.value}>Reverb {Math.round(effects.reverb * 100)}%</Text>
             </View>
-            <Switch
-              value={effects.pitchFollowsSpeed}
-              onValueChange={(pitchFollowsSpeed) => onChange({ ...effects, pitchFollowsSpeed })}
-              trackColor={{ false: colors.border, true: colors.accent }}
-              thumbColor={colors.text}
-            />
-          </View>
+            <EffectsPad effects={effects} onChange={onChange} />
+            <Text style={styles.hint}>Drag sideways for speed, up for reverb. Double-tap to reset.</Text>
+
+            <View style={styles.row}>
+              <Text style={styles.label}>Bass</Text>
+              <Slider
+                style={styles.slider}
+                minimumValue={0}
+                maximumValue={1}
+                step={0.05}
+                value={effects.bass}
+                onValueChange={(bass) => onChange({ ...effects, bass: Math.round(bass * 100) / 100 })}
+                minimumTrackTintColor={colors.accent}
+                maximumTrackTintColor={colors.border}
+                thumbTintColor={colors.accent}
+              />
+              <Text style={styles.percent}>{Math.round(effects.bass * 100)}%</Text>
+            </View>
+
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Pitch follows speed</Text>
+                <Text style={styles.hint}>Slower sounds deeper, faster sounds higher</Text>
+              </View>
+              <Switch
+                value={effects.pitchFollowsSpeed}
+                onValueChange={(pitchFollowsSpeed) => onChange({ ...effects, pitchFollowsSpeed })}
+                trackColor={{ false: colors.border, true: colors.accent }}
+                thumbColor={colors.text}
+              />
+            </View>
+          </>}
         </View>
       </GestureHandlerRootView>
     </Modal>
@@ -213,8 +226,13 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 48,
     gap: 14,
+    // The height of the taller tab, so the sheet doesn't jump when switching.
+    minHeight: 552,
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  tabs: { flexDirection: 'row', gap: 20 },
+  tabLine: { height: 3, borderRadius: 2, marginTop: 5 },
+  tabLineActive: { backgroundImage: gradients.horizontal },
   title: { color: colors.text, fontSize: 18, fontWeight: '700' },
   done: { color: colors.accent, fontSize: 15, fontWeight: '700' },
   presets: { gap: 8 },

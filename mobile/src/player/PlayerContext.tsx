@@ -11,6 +11,7 @@ import { getHiddenTrackIds, getSetting, onTrackIdsMigrated, setSetting, setTrack
 import { forgetArtwork, getArtwork } from '../artwork';
 import { refreshQueue } from '../queue';
 import { NO_EFFECTS, parseEffects, pitchOf, type Effects } from '../effects';
+import { FLAT_EQ, parseEq, type Equalizer } from '../equalizer';
 import { AudioEffects } from '../../modules/audio-effects';
 import { MusicScanner } from '../../modules/music-scanner';
 
@@ -65,6 +66,11 @@ type EffectsContextValue = {
   /** Speed, reverb and bass. Kept for every song until changed. */
   effects: Effects;
   setEffects: (effects: Effects) => void;
+  equalizer: Equalizer;
+  setEqualizer: (equalizer: Equalizer) => void;
+  /** Play every song at a similar volume (only songs with loudness tags). */
+  evenVolume: boolean;
+  setEvenVolume: (on: boolean) => void;
 };
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -276,6 +282,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       })
       .catch((e) => console.warn('Failed to load effects', e));
   }, [setEffects]);
+
+  const [equalizer, setEqualizerState] = useState<Equalizer>(FLAT_EQ);
+  const equalizerSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setEqualizer = useCallback((eq: Equalizer) => {
+    setEqualizerState(eq);
+    AudioEffects?.setEqualizer(eq);
+    if (equalizerSaveTimer.current) clearTimeout(equalizerSaveTimer.current);
+    equalizerSaveTimer.current = setTimeout(() => {
+      setSetting(EQUALIZER_KEY, JSON.stringify(eq)).catch(() => {});
+    }, 500);
+  }, []);
+
+  const [evenVolume, setEvenVolumeState] = useState(false);
+  const setEvenVolume = useCallback((on: boolean) => {
+    setEvenVolumeState(on);
+    AudioEffects?.setEvenVolume(on);
+    setSetting(EVEN_VOLUME_KEY, on ? '1' : '0').catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!AudioEffects) return;
+    Promise.all([getSetting(EQUALIZER_KEY), getSetting(EVEN_VOLUME_KEY)])
+      .then(([eq, even]) => {
+        if (eq) setEqualizer(parseEq(eq));
+        if (even === '1') setEvenVolume(true);
+      })
+      .catch((e) => console.warn('Failed to load the equalizer', e));
+  }, [setEqualizer, setEvenVolume]);
 
   /** Replace the native playlist with `order`, starting at `index`. */
   const loadQueue = useCallback(
@@ -637,7 +671,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     ],
   );
 
-  const effectsValue = useMemo(() => ({ effects, setEffects }), [effects, setEffects]);
+  const effectsValue = useMemo(
+    () => ({ effects, setEffects, equalizer, setEqualizer, evenVolume, setEvenVolume }),
+    [effects, setEffects, equalizer, setEqualizer, evenVolume, setEvenVolume],
+  );
 
   return (
     <PlayerContext.Provider value={value}>
@@ -660,6 +697,8 @@ export function usePlayer(): PlayerContextValue {
 
 const RESUME_KEY = 'resume';
 const EFFECTS_KEY = 'effects';
+const EQUALIZER_KEY = 'equalizer';
+const EVEN_VOLUME_KEY = 'evenVolume';
 const SPEED_INTERVAL_MS = 120;
 
 type ResumeState = {
