@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { parseFile, updateFile, type TagPatch } from 'music-metadata';
 import type { SaveResult, SongEdit, SongInfo } from '../shared/api';
 import { readSong } from './library';
+import type { Loudness } from './loudness';
 
 /**
  * Writing tags into song files, with a backup of each original.
@@ -129,6 +130,29 @@ export async function saveSong(
       await updateFile(path, patch);
     }
     return { ok: true, changed, song: await reread(root, path, previous) };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
+}
+
+/**
+ * Writes how loud a song is as the standard ReplayGain tags, which the phone app's
+ * "Even volume" (and many other players) read. All other tags stay as they are.
+ */
+export async function saveLoudness(
+  root: string,
+  backupRoot: string,
+  previous: SongInfo,
+  loudness: Loudness,
+): Promise<SaveResult> {
+  const path = join(root, ...previous.id.split('/'));
+  try {
+    await backUpOnce(path, backupPathFor(backupRoot, previous.id));
+    await updateFile(path, {
+      replayGainTrackGain: `${loudness.gainDb.toFixed(2)} dB`,
+      replayGainTrackPeak: loudness.peak.toFixed(6),
+    });
+    return { ok: true, changed: true, song: await reread(root, path, previous) };
   } catch (error) {
     return { ok: false, error: describeError(error) };
   }

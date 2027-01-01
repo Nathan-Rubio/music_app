@@ -6,15 +6,18 @@ import type {
   Identification,
   IdentifyProgress,
   IdentifyRun,
+  MeasureProgress,
+  MeasureRun,
   MusicFolderState,
   ScanProgress,
   SongEdit,
   SongInfo,
   Suggestion,
 } from '../shared/api';
-import { hasBackup, restoreSong, saveSong } from './editor';
+import { hasBackup, restoreSong, saveLoudness, saveSong } from './editor';
 import { BadKeyError, fetchCover, findFpcalc, identifyFile, releaseGroupOf } from './identify';
 import { readCover, scanLibrary } from './library';
+import { measureAll } from './loudnessPool';
 import { loadSettings, saveSettings } from './settings';
 
 /**
@@ -41,6 +44,8 @@ const suggestions = new Map<string, { suggestion: Suggestion; cover: Uint8Array 
 /** Set to stop the identify run that is going on. */
 let identifyCancelled = false;
 let identifying = false;
+let measureCancelled = false;
+let measuring = false;
 
 /** Any image as a JPEG of at most 800 px, the same as covers chosen in the editor. */
 function toCoverJpeg(data: Uint8Array): Uint8Array | null {
@@ -344,6 +349,49 @@ app.whenReady().then(() => {
       suggestions.delete(songId);
     }
     return result;
+  });
+
+  ipcMain.handle('loudness:cancel', () => {
+    measureCancelled = true;
+  });
+
+  ipcMain.handle('loudness:run', async (event, songIds: string[]): Promise<MeasureRun> => {
+    const root = scannedFolder;
+    if (!root || measuring) return { ok: false, error: 'Wait for the scan (or the measuring) to finish.' };
+    measuring = true;
+    measureCancelled = false;
+    const songs = songIds.flatMap((id) => (knownSongs.has(id) ? [{ id, path: knownSongs.get(id)! }] : []));
+    const failed: { songId: string; error: string }[] = [];
+    let done = 0;
+    const send = (song: SongInfo | null) => {
+      const progress: MeasureProgress = { done, total: songs.length, song };
+      if (!event.sender.isDestroyed()) event.sender.send('loudness:progress', progress);
+    };
+    try {
+      send(null);
+      await measureAll(
+        songs,
+        () => measureCancelled || event.sender.isDestroyed(),
+        async (songId, { loudness, error }) => {
+          let saved: SongInfo | null = null;
+          if (loudness) {
+            const result = await saveLoudness(root, backupFolder(), songInfo.get(songId)!, loudness);
+            if (result.ok) songInfo.set(songId, (saved = result.song));
+            else error = result.error;
+          } else {
+            error ??= 'This file is silent.';
+          }
+          if (error) failed.push({ songId, error });
+          done++;
+          send(saved);
+        },
+      );
+      return { ok: true, measured: done - failed.length, failed, cancelled: done < songs.length };
+    } catch (error) {
+      return { ok: false, error: (error as Error).message };
+    } finally {
+      measuring = false;
+    }
   });
 
   createWindow();

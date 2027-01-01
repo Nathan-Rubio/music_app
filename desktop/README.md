@@ -95,13 +95,21 @@ Identify needs two things:
   the copy that comes with it. Otherwise download `chromaprint-fpcalc-…-windows-x86_64.zip` from
   <https://acoustid.org/chromaprint> and put `fpcalc.exe` in `desktop\resources\`.
 
+**Even volume**: the **Even volume…** button measures how loud each song is (ITU-R BS.1770, the method
+streaming services use) and saves the result as the standard ReplayGain 2 tags, `REPLAYGAIN_TRACK_GAIN` and
+`REPLAYGAIN_TRACK_PEAK`. The phone app's **Even volume** (Effects → Equalizer, from version 1.2.0) reads them.
+
+- The sound in the files isn't changed, and neither are the other tags. Originals are backed up first, as above.
+- Only songs without these tags are measured, so after adding music just open it again. MP3 only.
+- **Restore original** in the editor also takes the tags away if the backup is from before measuring.
+
 Files are never renamed or moved.
 
 ## How it's organized
 
 | Folder | What runs there |
 | --- | --- |
-| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata); `editor.ts` writes tags with the same library and keeps the backups. `identify.ts` runs fpcalc and asks AcoustID, MusicBrainz and the Cover Art Archive. |
+| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata); `editor.ts` writes tags with the same library and keeps the backups. `identify.ts` runs fpcalc and asks AcoustID, MusicBrainz and the Cover Art Archive. `loudness.ts` measures loudness, decoding with [mpg123-decoder](https://github.com/eshaz/wasm-audio-decoders), in background threads started by `loudnessPool.ts`. |
 | `src/preload/` | **Bridge**: exposes a small set of safe functions to the UI as `window.api`. |
 | `src/renderer/` | **UI** (React): what you see. It can't touch files directly; it asks the main process through `window.api`. |
 | `src/shared/` | Types shared by both sides, e.g. the list of `window.api` functions. |

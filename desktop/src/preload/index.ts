@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { DesktopApi, IdentifyProgress, ScanProgress } from '../shared/api';
+import type { DesktopApi, IdentifyProgress, MeasureProgress, ScanProgress } from '../shared/api';
 
 /**
  * Preload: runs before the UI loads and exposes a small, explicit set of
@@ -31,6 +31,13 @@ const api: DesktopApi = {
   cancelIdentify: () => ipcRenderer.invoke('identify:cancel'),
   applySuggestion: (songId) => ipcRenderer.invoke('identify:apply', songId),
   addClaudeAnswers: (answers) => ipcRenderer.invoke('identify:fromClaude', answers),
+  measureLoudness: (songIds) => ipcRenderer.invoke('loudness:run', songIds),
+  onMeasureProgress: (listener) => {
+    const handler = (_event: IpcRendererEvent, progress: MeasureProgress) => listener(progress);
+    ipcRenderer.on('loudness:progress', handler);
+    return () => ipcRenderer.removeListener('loudness:progress', handler);
+  },
+  cancelMeasure: () => ipcRenderer.invoke('loudness:cancel'),
 };
 
 contextBridge.exposeInMainWorld('api', api);
