@@ -52,7 +52,24 @@ export type DesktopApi = {
    * MusicBrainz releases it names), ready to approve and apply like the others.
    */
   addClaudeAnswers: (answers: ClaudeAnswer[]) => Promise<Identification[]>;
+
+  /**
+   * Measures how loud each song is and writes it into the file as ReplayGain tags (with a
+   * backup, like saveSong), for the phone's "Even volume". MP3 only. The sound isn't changed.
+   */
+  measureLoudness: (songIds: string[]) => Promise<MeasureRun>;
+  /** Called after each song while measuring. Returns a function that stops listening. */
+  onMeasureProgress: (listener: (progress: MeasureProgress) => void) => () => void;
+  /** Stops after the songs being measured right now. */
+  cancelMeasure: () => Promise<void>;
 };
+
+/** `song` is the one just saved; null at the start and when it failed. */
+export type MeasureProgress = { done: number; total: number; song: SongInfo | null };
+
+export type MeasureRun =
+  | { ok: true; measured: number; failed: { songId: string; error: string }[]; cancelled: boolean }
+  | { ok: false; error: string };
 
 /** One song from Claude's reply to the "Ask Claude" message. */
 export type ClaudeAnswer = {
@@ -206,6 +223,8 @@ export type SongInfo = {
   /** Marked as part of a compilation ("Various Artists"). */
   compilation: boolean;
   hasCover: boolean;
+  /** Has the ReplayGain tags that the phone's "Even volume" reads. */
+  loudnessMeasured: boolean;
 
   problems: SongProblem[];
   /** Other songs with exactly the same audio (only set when "duplicate" is a problem). */

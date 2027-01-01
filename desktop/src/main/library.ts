@@ -110,6 +110,7 @@ export async function readSong(root: string, file: FoundFile): Promise<SongInfo>
     genre: null,
     compilation: false,
     hasCover: false,
+    loudnessMeasured: false,
     problems: [],
     duplicateIds: [],
   };
@@ -137,6 +138,7 @@ export async function readSong(root: string, file: FoundFile): Promise<SongInfo>
     genre: clean(common.genres?.[0]),
     compilation: common.compilation === true,
     hasCover: (common.picture?.length ?? 0) > 0,
+    loudnessMeasured: common.replayGainTrackGain !== undefined && common.replayGainTrackPeak !== undefined,
   };
 
   const problems: SongProblem[] = [];
@@ -255,6 +257,7 @@ export async function scanLibrary(
         genre: null,
         compilation: false,
         hasCover: false,
+        loudnessMeasured: false,
         problems: ['unreadable'],
         duplicateIds: [],
       }),

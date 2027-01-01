@@ -8,6 +8,7 @@ import type {
   SongInfo,
   SongProblem,
 } from '../../../shared/api';
+import { EvenVolumePanel } from './EvenVolumePanel';
 import { IdentifyPanel } from './IdentifyPanel';
 import { SongEditor } from './SongEditor';
 
@@ -101,6 +102,7 @@ export function LibraryScreen() {
   /** The song open in the editor. */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [identifyOpen, setIdentifyOpen] = useState(false);
+  const [evenVolumeOpen, setEvenVolumeOpen] = useState(false);
   /** Results of the last Identify run, kept while the panel is closed. */
   const [identified, setIdentified] = useState<Identification[]>([]);
 
@@ -257,6 +259,9 @@ export function LibraryScreen() {
               <button className="button" onClick={() => setIdentifyOpen(true)} title="Find title, artist, album and cover by each song's sound">
                 Identify…
               </button>
+              <button className="button" onClick={() => setEvenVolumeOpen(true)} title="Measure how loud each song is, for Even volume on the phone">
+                Even volume…
+              </button>
               <input
                 className="search"
                 type="search"
@@ -302,6 +307,9 @@ export function LibraryScreen() {
       )}
 
       {editing && <SongEditor song={editing} onClose={closeEditor} onSaved={onSaved} />}
+      {evenVolumeOpen && scan && (
+        <EvenVolumePanel songs={scan.songs} onSaved={onSaved} onClose={() => setEvenVolumeOpen(false)} />
+      )}
       {identifyOpen && scan && (
         <IdentifyPanel
           songs={scan.songs}
