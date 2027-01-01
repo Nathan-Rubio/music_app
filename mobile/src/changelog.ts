@@ -4,6 +4,18 @@
  */
 export const CHANGELOG: { title: string; notes: string[] }[] = [
   {
+    title: 'Sound effects & new look',
+    notes: [
+      'Change the speed, reverb and bass of your music: tap "Effects" in the full-screen player',
+      'Drag the pad sideways for speed and up for reverb, or pick a preset like "Slowed + reverb"',
+      'Equalizer with five bands and presets, on the second tab of "Effects"',
+      'Your music files are never changed. "Normal" and "Flat" turn it all off',
+      'Sleep timer: tap "Sleep" in the player to fade the music out after a while, or at the end of the song',
+      'New and changed songs show up by themselves, without rescanning',
+      'New icon, colors and details to match it',
+    ],
+  },
+  {
     title: 'Albums, artists & sorting',
     notes: [
       'New Albums and Artists tabs: tap one to see and play its songs',

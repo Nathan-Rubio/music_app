@@ -8,7 +8,12 @@ import {
 } from 'expo-audio';
 import { scanMusic, shuffled, type Track } from '../library';
 import { getHiddenTrackIds, getSetting, onTrackIdsMigrated, setSetting, setTrackHidden } from '../db';
-import { getArtwork } from '../artwork';
+import { forgetArtwork, getArtwork } from '../artwork';
+import { refreshQueue } from '../queue';
+import { NO_EFFECTS, parseEffects, pitchOf, type Effects } from '../effects';
+import { FLAT_EQ, parseEq, type Equalizer } from '../equalizer';
+import { AudioEffects } from '../../modules/audio-effects';
+import { MusicScanner } from '../../modules/music-scanner';
 
 export type RepeatMode = 'all' | 'one' | 'off';
 
@@ -48,9 +53,29 @@ type PlayerContextValue = {
   seekTo: (seconds: number) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+
+  sleepTimer: SleepTimer | null;
+  /** Minutes until the music fades out, the end of the song, or null to turn it off. */
+  setSleepTimer: (after: number | 'endOfSong' | null) => void;
+};
+
+/** When the music will pause by itself: a time (ms since 1970), or the end of the song. */
+export type SleepTimer = { endsAt: number } | 'endOfSong';
+
+type EffectsContextValue = {
+  /** Speed, reverb and bass. Kept for every song until changed. */
+  effects: Effects;
+  setEffects: (effects: Effects) => void;
+  equalizer: Equalizer;
+  setEqualizer: (equalizer: Equalizer) => void;
+  /** Play every song at a similar volume (only songs with loudness tags). */
+  evenVolume: boolean;
+  setEvenVolume: (on: boolean) => void;
 };
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
+/** Separate, because it changes many times per second while dragging the effects pad. */
+const EffectsContext = createContext<EffectsContextValue | null>(null);
 
 const LOCK_SCREEN_OPTIONS = {
   showNextTrack: true,
@@ -106,6 +131,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     return onTrackIdsMigrated(loadHidden);
   }, [rescan]);
 
+  // Songs added, retagged or removed while the app is open (for example by
+  // Syncthing) show up by themselves, without the loading indicator.
+  useEffect(() => {
+    let running = false;
+    let again = false;
+    const update = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      try {
+        do {
+          again = false;
+          const found = await scanMusic();
+          forgetArtwork();
+          setAllTracks((old) => (JSON.stringify(old) === JSON.stringify(found) ? old : found));
+        } while (again);
+      } catch (e) {
+        console.warn('Automatic rescan failed', e);
+      } finally {
+        running = false;
+      }
+    };
+    const sub = MusicScanner?.addListener('onLibraryChanged', update);
+    return () => sub?.remove();
+  }, []);
+
   const hiddenSet = useMemo(() => new Set(hiddenIds ?? []), [hiddenIds]);
   const tracks = useMemo(() => allTracks.filter((t) => !hiddenSet.has(t.id)), [allTracks, hiddenSet]);
   const hiddenTracks = useMemo(() => {
@@ -150,6 +203,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }).catch((e) => console.warn('Failed to set audio mode', e));
   }, []);
 
+  // ---- Sound effects ----
+  const [effects, setEffectsState] = useState<Effects>(NO_EFFECTS);
+  const effectsRef = useRef(effects);
+  const speedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastSpeedChange = useRef(0);
+  const effectsSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // ---- Playback ----
   const [playlist, setPlaylist] = useState<AudioPlaylist>(() =>
     createAudioPlaylist({ sources: [], loop: 'all' }),
@@ -180,6 +240,77 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Release the native player when the app closes.
   useEffect(() => () => playlistRef.current.release(), []);
 
+  /** Speed belongs to one native playlist, so it's set again on each new one. */
+  const applySpeed = useCallback((p: AudioPlaylist) => {
+    const e = effectsRef.current;
+    AudioEffects?.setSpeedAsync(p, e.speed, pitchOf(e)).catch((err) => console.warn('Failed to set speed', err));
+  }, []);
+
+  const setEffects = useCallback(
+    (e: Effects) => {
+      effectsRef.current = e;
+      setEffectsState(e);
+      AudioEffects?.setAmounts(e.reverb, e.bass);
+      // While dragging, change the speed a few times per second at most: each
+      // change makes the player finish the sound it already prepared. The
+      // timer makes sure the last position always gets applied.
+      if (speedTimer.current) clearTimeout(speedTimer.current);
+      const now = Date.now();
+      if (now - lastSpeedChange.current >= SPEED_INTERVAL_MS) {
+        lastSpeedChange.current = now;
+        applySpeed(playlistRef.current);
+      } else {
+        speedTimer.current = setTimeout(() => {
+          lastSpeedChange.current = Date.now();
+          applySpeed(playlistRef.current);
+        }, SPEED_INTERVAL_MS);
+      }
+      if (effectsSaveTimer.current) clearTimeout(effectsSaveTimer.current);
+      effectsSaveTimer.current = setTimeout(() => {
+        setSetting(EFFECTS_KEY, JSON.stringify(effectsRef.current)).catch(() => {});
+      }, 500);
+    },
+    [applySpeed],
+  );
+
+  // Bring back the effects from last time.
+  useEffect(() => {
+    if (!AudioEffects) return;
+    getSetting(EFFECTS_KEY)
+      .then((raw) => {
+        if (raw && effectsRef.current === NO_EFFECTS) setEffects(parseEffects(raw));
+      })
+      .catch((e) => console.warn('Failed to load effects', e));
+  }, [setEffects]);
+
+  const [equalizer, setEqualizerState] = useState<Equalizer>(FLAT_EQ);
+  const equalizerSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setEqualizer = useCallback((eq: Equalizer) => {
+    setEqualizerState(eq);
+    AudioEffects?.setEqualizer(eq);
+    if (equalizerSaveTimer.current) clearTimeout(equalizerSaveTimer.current);
+    equalizerSaveTimer.current = setTimeout(() => {
+      setSetting(EQUALIZER_KEY, JSON.stringify(eq)).catch(() => {});
+    }, 500);
+  }, []);
+
+  const [evenVolume, setEvenVolumeState] = useState(false);
+  const setEvenVolume = useCallback((on: boolean) => {
+    setEvenVolumeState(on);
+    AudioEffects?.setEvenVolume(on);
+    setSetting(EVEN_VOLUME_KEY, on ? '1' : '0').catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!AudioEffects) return;
+    Promise.all([getSetting(EQUALIZER_KEY), getSetting(EVEN_VOLUME_KEY)])
+      .then(([eq, even]) => {
+        if (eq) setEqualizer(parseEq(eq));
+        if (even === '1') setEvenVolume(true);
+      })
+      .catch((e) => console.warn('Failed to load the equalizer', e));
+  }, [setEqualizer, setEvenVolume]);
+
   /** Replace the native playlist with `order`, starting at `index`. */
   const loadQueue = useCallback(
     (
@@ -196,6 +327,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         sources: order.map((t) => t.uri),
         loop: LOOP_FOR[repeatRef.current],
       });
+      applySpeed(next);
+      AudioEffects?.setSleepTargetAsync(next).catch(() => {});
       if (index > 0) next.skipTo(index);
       if (options.seconds) next.seekTo(options.seconds).catch(() => {});
       if (options.autoplay !== false) next.play();
@@ -224,8 +357,43 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         showArtworkOnLockScreen(next, order[index], () => queueRef.current[currentIndexRef.current ?? -1]);
       }
     },
-    [],
+    [applySpeed],
   );
+
+  /** Bring the queue up to date with the library, without interrupting the music. */
+  const libraryRef = useRef<Map<string, Track> | null>(null);
+  const updateQueue = useCallback(() => {
+    const library = libraryRef.current;
+    const index = currentIndexRef.current;
+    if (!library || index == null) return;
+    const { queue: updated, edits } = refreshQueue(queueRef.current, index, library);
+    const p = playlistRef.current;
+    for (const edit of edits) {
+      if (edit.type === 'replace') {
+        p.insert(library.get(queueRef.current[edit.index].id)!.uri, edit.index);
+        p.remove(edit.index + 1);
+      } else {
+        p.remove(edit.index);
+      }
+    }
+    const context = contextRef.current;
+    if (context) {
+      const songs = context.tracks.map((t) => library.get(t.id)).filter((t): t is Track => t != null);
+      contextRef.current = { ...context, tracks: songs };
+    }
+    const changed = updated.length !== queueRef.current.length || updated.some((t, i) => t !== queueRef.current[i]);
+    if (!changed) return;
+    queueRef.current = updated;
+    setQueue(updated);
+  }, []);
+  const updateQueueRef = useRef(updateQueue);
+  updateQueueRef.current = updateQueue;
+
+  useEffect(() => {
+    if (!scannedOnce) return;
+    libraryRef.current = new Map(allTracks.map((t) => [t.id, t]));
+    updateQueue();
+  }, [allTracks, scannedOnce, updateQueue]);
 
   /**
    * Make sure the current playlist owns the notification before playing. A
@@ -249,6 +417,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const sub = playlist.addListener('trackChanged', ({ currentIndex: index }) => {
       currentIndexRef.current = index;
       setCurrentIndex(index);
+      updateQueueRef.current(); // the previous song may have been waiting for this
       const track = queueRef.current[index];
       saveResumeRef.current();
       if (track && lockOwnerRef.current === playlist.id) {
@@ -372,6 +541,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setSetting('repeat', mode).catch(() => {});
   }, []);
 
+  // ---- Sleep timer ----
+  const [sleepTimer, setSleepTimerState] = useState<SleepTimer | null>(null);
+
+  const setSleepTimer = useCallback((after: number | 'endOfSong' | null) => {
+    const ms = after === null ? null : after === 'endOfSong' ? -1 : after * 60_000;
+    AudioEffects?.setSleepTimerAsync(ms)
+      .then(() => setSleepTimerState(ms === null ? null : ms < 0 ? 'endOfSong' : { endsAt: Date.now() + ms }))
+      .catch((e) => console.warn('Failed to set the sleep timer', e));
+  }, []);
+
+  useEffect(() => {
+    const sub = AudioEffects?.addListener('onSleepTimerFinished', () => {
+      setSleepTimerState(null);
+      saveResumeRef.current();
+    });
+    return () => {
+      sub?.remove();
+      AudioEffects?.setSleepTimerAsync(null).catch(() => {});
+    };
+  }, []);
+
   // ---- Resume where you left off ----
   // The queue, current song and position are saved to the database while you
   // listen, and restored (paused) the next time the app starts.
@@ -472,14 +662,31 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       seekTo,
       toggleShuffle,
       cycleRepeat,
+      sleepTimer,
+      setSleepTimer,
     }),
     [
       tracks, hiddenTracks, hideTrack, unhideTrack, scanning, scanError, rescan, playlist, queue, currentTrack, queueLabel, shuffle, repeat,
-      playFrom, shufflePlay, togglePlay, next, previous, previousTrack, seekTo, toggleShuffle, cycleRepeat,
+      playFrom, shufflePlay, togglePlay, next, previous, previousTrack, seekTo, toggleShuffle, cycleRepeat, sleepTimer, setSleepTimer,
     ],
   );
 
-  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+  const effectsValue = useMemo(
+    () => ({ effects, setEffects, equalizer, setEqualizer, evenVolume, setEvenVolume }),
+    [effects, setEffects, equalizer, setEqualizer, evenVolume, setEvenVolume],
+  );
+
+  return (
+    <PlayerContext.Provider value={value}>
+      <EffectsContext.Provider value={effectsValue}>{children}</EffectsContext.Provider>
+    </PlayerContext.Provider>
+  );
+}
+
+export function useEffects(): EffectsContextValue {
+  const value = useContext(EffectsContext);
+  if (!value) throw new Error('useEffects must be used inside <PlayerProvider>');
+  return value;
 }
 
 export function usePlayer(): PlayerContextValue {
@@ -489,6 +696,10 @@ export function usePlayer(): PlayerContextValue {
 }
 
 const RESUME_KEY = 'resume';
+const EFFECTS_KEY = 'effects';
+const EQUALIZER_KEY = 'equalizer';
+const EVEN_VOLUME_KEY = 'evenVolume';
+const SPEED_INTERVAL_MS = 120;
 
 type ResumeState = {
   queueIds: string[];

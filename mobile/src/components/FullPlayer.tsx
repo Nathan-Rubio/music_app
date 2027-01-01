@@ -1,21 +1,29 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useAudioPlaylistStatus } from 'expo-audio';
-import { usePlayer, type RepeatMode } from '../player/PlayerContext';
+import { useEffects, usePlayer, type RepeatMode } from '../player/PlayerContext';
 import { usePlaylists } from '../playlists';
-import { colors } from '../theme';
+import { colors, gradients } from '../theme';
+import { AudioEffects } from '../../modules/audio-effects';
+import { effectsActive } from '../effects';
 import { CoverCarousel } from './CoverCarousel';
+import { EffectsSheet } from './EffectsSheet';
+import { PulsingRing } from './Ring';
 import { SeekBar } from './SeekBar';
+import { eqActive } from '../equalizer';
+import { OptionsSheet, type SheetOption } from './Sheet';
 import { toast, useTrackMenu } from './TrackMenu';
 
 const REPEAT_LABEL: Record<RepeatMode, string> = { all: 'Repeat all', one: 'Repeat one', off: 'Repeat off' };
 /** Drag further than this (or flick faster than CLOSE_VELOCITY) to close. */
 const CLOSE_DISTANCE = 140;
 const CLOSE_VELOCITY = 900;
+const PLAY_SIZE = 64;
+const RING_SIZE = 140;
 
 /**
  * Full-screen "now playing" view. Close it by swiping down on the top half,
@@ -80,7 +88,7 @@ function FullPlayerContent({
   const status = useAudioPlaylistStatus(playlist);
   const menu = useTrackMenu();
   const { width, height } = useWindowDimensions();
-  const coverSize = Math.min(width - 64, height * 0.42);
+  const coverSize = Math.min(width - 64, height * 0.4);
   const favorite = currentTrack ? isFavorite(currentTrack.id) : false;
 
   const onHeart = async () => {
@@ -151,12 +159,18 @@ function FullPlayerContent({
         <Pressable onPress={previous} hitSlop={10} style={styles.control}>
           <Text style={styles.controlText}>⏮</Text>
         </Pressable>
-        <Pressable
-          onPress={togglePlay}
-          style={({ pressed }) => [styles.playButton, pressed && { opacity: 0.8 }]}
-        >
-          <Text style={styles.playText}>{status.playing ? '❚❚' : '▶'}</Text>
-        </Pressable>
+        <View style={styles.playArea}>
+          {/* The ring from the app icon, around the button. */}
+          <View style={styles.playRing} pointerEvents="none">
+            <PulsingRing size={RING_SIZE} active={status.playing} />
+          </View>
+          <Pressable
+            onPress={togglePlay}
+            style={({ pressed }) => [styles.playButton, pressed && { opacity: 0.8 }]}
+          >
+            <Text style={styles.playText}>{status.playing ? '❚❚' : '▶'}</Text>
+          </Pressable>
+        </View>
         <Pressable onPress={next} hitSlop={10} style={styles.control}>
           <Text style={styles.controlText}>⏭</Text>
         </Pressable>
@@ -165,10 +179,62 @@ function FullPlayerContent({
       <View style={styles.modes}>
         <ModeButton label={shuffle ? 'Shuffle on' : 'Shuffle off'} active={shuffle} onPress={toggleShuffle} />
         <ModeButton label={REPEAT_LABEL[repeat]} active={repeat !== 'off'} onPress={cycleRepeat} />
+        {AudioEffects ? <EffectsButton /> : null}
+        {AudioEffects ? <SleepButton /> : null}
       </View>
 
       {menu.element}
     </View>
+  );
+}
+
+/** On its own, so dragging the effects pad only redraws this and not the whole player. */
+function EffectsButton() {
+  const { effects, setEffects, equalizer } = useEffects();
+  const [open, setOpen] = useState(false);
+  const on = effectsActive(effects) || eqActive(equalizer);
+  return (
+    <>
+      <ModeButton label="Effects" active={on} onPress={() => setOpen(true)} />
+      <EffectsSheet visible={open} effects={effects} onChange={setEffects} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+const SLEEP_MINUTES = [15, 30, 45, 60, 90];
+
+function SleepButton() {
+  const { sleepTimer, setSleepTimer } = usePlayer();
+  const [open, setOpen] = useState(false);
+
+  // Keep the minutes on the button up to date while the player is open.
+  const [now, setNow] = useState(Date.now);
+  const endsAt = sleepTimer && sleepTimer !== 'endOfSong' ? sleepTimer.endsAt : null;
+  useEffect(() => {
+    if (endsAt == null) return;
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(interval);
+  }, [endsAt]);
+
+  // Short, so that all the buttons keep fitting on one line.
+  const label =
+    endsAt != null
+      ? `${Math.max(1, Math.ceil((endsAt - now) / 60_000))} min`
+      : sleepTimer === 'endOfSong'
+        ? 'At end'
+        : 'Sleep';
+  const options: SheetOption[] = [
+    ...(sleepTimer ? [{ label: 'Turn off', onPress: () => setSleepTimer(null), destructive: true }] : []),
+    { label: 'End of this song', onPress: () => setSleepTimer('endOfSong') },
+    ...SLEEP_MINUTES.map((m) => ({ label: `${m} minutes`, onPress: () => setSleepTimer(m) })),
+  ];
+
+  return (
+    <>
+      <ModeButton label={label} active={sleepTimer != null} onPress={() => setOpen(true)} />
+      <OptionsSheet visible={open} title="Stop the music after" options={options} onClose={() => setOpen(false)} />
+    </>
   );
 }
 
@@ -207,26 +273,29 @@ const styles = StyleSheet.create({
   album: { color: colors.muted, fontSize: 14, marginTop: 2, opacity: 0.8 },
   heartButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   heart: { color: colors.text, fontSize: 28 },
-  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 40 },
+  controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 },
   control: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   controlText: { color: colors.text, fontSize: 30 },
+  // The ring is taller than the row; it may overlap the empty space around it.
+  playArea: { width: RING_SIZE, height: 104, alignItems: 'center', justifyContent: 'center' },
+  playRing: { position: 'absolute', top: (104 - RING_SIZE) / 2, left: 0 },
   playButton: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: colors.accent,
+    width: PLAY_SIZE,
+    height: PLAY_SIZE,
+    borderRadius: PLAY_SIZE / 2,
+    backgroundImage: gradients.vertical,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playText: { color: colors.background, fontSize: 28, fontWeight: '700' },
-  modes: { flexDirection: 'row', justifyContent: 'center', gap: 12 },
+  playText: { color: colors.background, fontSize: 24, fontWeight: '700' },
+  modes: { flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 6 },
   mode: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 11,
     paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  modeActive: { backgroundColor: colors.accent, borderColor: colors.accent },
+  modeActive: { backgroundImage: gradients.horizontal, borderColor: colors.accent },
   modeText: { color: colors.text, fontSize: 13, fontWeight: '600' },
 });

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatTime, subtitleFor, type Track } from '../library';
 import { colors } from '../theme';
 import { Artwork } from './Artwork';
+import { PlayingBars } from './PlayingBars';
 
 type Props = {
   track: Track;
@@ -22,7 +23,10 @@ export const TrackRow = memo(function TrackRow({ track, active, favorite, onPres
       onLongPress={onMore}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.surface }]}
     >
-      <Artwork uri={track.uri} size={44} />
+      <View>
+        <Artwork uri={track.uri} size={44} />
+        {active && <PlayingBars />}
+      </View>
       <View style={styles.text}>
         <View style={styles.titleLine}>
           <Text style={[styles.title, active && { color: colors.accent }]} numberOfLines={1}>

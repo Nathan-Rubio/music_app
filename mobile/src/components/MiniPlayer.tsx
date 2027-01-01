@@ -5,7 +5,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useAudioPlaylistStatus } from 'expo-audio';
 import { subtitleFor } from '../library';
 import { usePlayer } from '../player/PlayerContext';
-import { colors } from '../theme';
+import { colors, gradients } from '../theme';
 import { Artwork } from './Artwork';
 
 /** Swipe up further than this (or flick faster than OPEN_VELOCITY) to open the full player. */
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   progressTrack: { height: 2, backgroundColor: colors.border },
-  progressFill: { height: 2, backgroundColor: colors.accent },
+  progressFill: { height: 2, backgroundImage: gradients.horizontal },
   row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 12 },
   text: { flex: 1 },
   title: { color: colors.text, fontSize: 15, fontWeight: '600' },

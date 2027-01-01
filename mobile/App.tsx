@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -16,7 +16,8 @@ import { MiniPlayer } from './src/components/MiniPlayer';
 import { FullPlayer } from './src/components/FullPlayer';
 import { PillButton } from './src/screens/shared';
 import { UpdateNotices } from './src/components/UpdateNotices';
-import { colors } from './src/theme';
+import { PulsingRing, Ring } from './src/components/Ring';
+import { colors, gradients } from './src/theme';
 
 export default function App() {
   return (
@@ -39,7 +40,7 @@ function PermissionGate() {
   if (!permission) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.accent} />
+        <PulsingRing size={120} active />
       </View>
     );
   }
@@ -47,6 +48,7 @@ function PermissionGate() {
   if (!permission.granted) {
     return (
       <View style={styles.center}>
+        <Ring size={140} />
         <Text style={styles.heading}>Offline Music</Text>
         <Text style={styles.body}>
           To find the songs on your phone, the app needs permission to read your audio files.
@@ -175,6 +177,7 @@ function TabButton({ label, active, onPress }: { label: string; active: boolean;
   return (
     <Pressable onPress={onPress} hitSlop={8}>
       <Text style={[styles.tab, active && styles.tabActive]}>{label}</Text>
+      <View style={[styles.tabBar, active && styles.tabBarActive]} />
     </Pressable>
   );
 }
@@ -192,9 +195,11 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   // Four tabs may not fit a narrow phone; the row scrolls sideways if needed.
-  tabList: { gap: 20, paddingLeft: 16, paddingRight: 8, alignItems: 'center' },
+  tabList: { gap: 16, paddingLeft: 16, paddingRight: 8, alignItems: 'center' },
   menuButton: { width: 44, height: 40, alignItems: 'center', justifyContent: 'center' },
   menuIcon: { color: colors.text, fontSize: 24 },
-  tab: { color: colors.muted, fontSize: 22, fontWeight: '700' },
+  tab: { color: colors.muted, fontSize: 20, fontWeight: '700' },
   tabActive: { color: colors.text },
+  tabBar: { height: 4, width: 24, borderRadius: 2, marginTop: 4 },
+  tabBarActive: { backgroundImage: gradients.horizontal },
 });
