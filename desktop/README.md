@@ -45,8 +45,11 @@ Songs that need fixing get a badge, and the filters at the top show only those:
 Search by title, artist, album or file name, and sort by file, title, artist or album.
 **Rescan** after changing files outside the app.
 
+**Player**: click ▶ on a song's cover to play it. The player at the bottom has previous, next, seeking and
+volume, and continues with the songs as they were listed when you pressed play. The keyboard's media keys work too.
+
 **Song editor**: click a song to edit its title, artist, album, album artist, track, disc, year,
-genre and the compilation flag.
+genre, lyrics and the compilation flag.
 
 - **Cover**: drop an image on the cover box, paste one with Ctrl+V, or choose a file. Any image
   (JPEG, PNG, WebP…) is saved as a JPEG of at most 800×800 px.
@@ -103,13 +106,23 @@ streaming services use) and saves the result as the standard ReplayGain 2 tags, 
 - Only songs without these tags are measured, so after adding music just open it again. MP3 only.
 - **Restore original** in the editor also takes the tags away if the backup is from before measuring.
 
+**Lyrics**: the **Lyrics…** button looks up songs without lyrics on [LRCLIB](https://lrclib.net), a free
+community service that needs no key, and saves the lyrics inside the files. The phone app shows them offline.
+
+- Only the title and artist are sent, so those need to be right first. MP3 only.
+- Lyrics timed line by line are used when title, artist and length all match. Otherwise the plain text is saved,
+  since the times of another version would drift.
+- They're stored in the standard lyrics tag (ID3 `USLT`), timed ones as LRC text: `[00:12.34]line`.
+- For songs that aren't found, paste the lyrics in the song editor, as plain or LRC text.
+- **Restore original** also takes the lyrics away if the backup is from before they were added.
+
 Files are never renamed or moved.
 
 ## How it's organized
 
 | Folder | What runs there |
 | --- | --- |
-| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata); `editor.ts` writes tags with the same library and keeps the backups. `identify.ts` runs fpcalc and asks AcoustID, MusicBrainz and the Cover Art Archive. `loudness.ts` measures loudness, decoding with [mpg123-decoder](https://github.com/eshaz/wasm-audio-decoders), in background threads started by `loudnessPool.ts`. |
+| `src/main/` | **Main process** (Node.js): creates the window, reads files, edits tags. `library.ts` scans the folder and reads tags with [music-metadata](https://github.com/Borewit/music-metadata); `editor.ts` writes tags with the same library and keeps the backups. `identify.ts` runs fpcalc and asks AcoustID, MusicBrainz and the Cover Art Archive. `loudness.ts` measures loudness, decoding with [mpg123-decoder](https://github.com/eshaz/wasm-audio-decoders), in background threads started by `loudnessPool.ts`. `lyrics.ts` looks up lyrics, and `audio.ts` gives the player its sound. |
 | `src/preload/` | **Bridge**: exposes a small set of safe functions to the UI as `window.api`. |
 | `src/renderer/` | **UI** (React): what you see. It can't touch files directly; it asks the main process through `window.api`. |
 | `src/shared/` | Types shared by both sides, e.g. the list of `window.api` functions. |

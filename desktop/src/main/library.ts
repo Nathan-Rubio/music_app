@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
-import { parseFile } from 'music-metadata';
+import { lyricsToLrc, parseFile, type ILyricsTag } from 'music-metadata';
 import type { FolderSummary, LibraryScan, ScanProgress, SongInfo, SongProblem } from '../shared/api';
+import { isSynced } from './lyrics';
 
 /** File types the phone app can play. */
 export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wav']);
@@ -111,6 +112,7 @@ export async function readSong(root: string, file: FoundFile): Promise<SongInfo>
     compilation: false,
     hasCover: false,
     loudnessMeasured: false,
+    lyrics: 'none',
     problems: [],
     duplicateIds: [],
   };
@@ -123,6 +125,7 @@ export async function readSong(root: string, file: FoundFile): Promise<SongInfo>
   }
 
   const { common, format } = metadata;
+  const lyrics = lyricsText(common.lyrics);
   const song: SongInfo = {
     ...base,
     durationSec: format.duration ?? null,
@@ -139,6 +142,7 @@ export async function readSong(root: string, file: FoundFile): Promise<SongInfo>
     compilation: common.compilation === true,
     hasCover: (common.picture?.length ?? 0) > 0,
     loudnessMeasured: common.replayGainTrackGain !== undefined && common.replayGainTrackPeak !== undefined,
+    lyrics: !lyrics ? 'none' : isSynced(lyrics) ? 'synced' : 'plain',
   };
 
   const problems: SongProblem[] = [];
@@ -258,6 +262,7 @@ export async function scanLibrary(
         compilation: false,
         hasCover: false,
         loudnessMeasured: false,
+        lyrics: 'none',
         problems: ['unreadable'],
         duplicateIds: [],
       }),
@@ -281,6 +286,19 @@ function summarize(songs: SongInfo[]): FolderSummary {
     inMainFolder: folders.has(''),
     byType,
   };
+}
+
+/** Timed lyrics as LRC text, other lyrics as they are, "" if there are none. Timed ones win. */
+function lyricsText(entries: ILyricsTag[] | undefined): string {
+  for (const entry of entries ?? []) {
+    const lrc = entry.syncText.length > 0 ? lyricsToLrc(entry) : undefined;
+    if (lrc) return lrc;
+  }
+  return entries?.find((e) => e.text?.trim())?.text?.trim() ?? '';
+}
+
+export async function readLyrics(path: string): Promise<string> {
+  return lyricsText((await parseFile(path)).common.lyrics);
 }
 
 /** The embedded cover of one song, or null if it has none or can't be read. */

@@ -62,6 +62,13 @@ export type DesktopApi = {
   onMeasureProgress: (listener: (progress: MeasureProgress) => void) => () => void;
   /** Stops after the songs being measured right now. */
   cancelMeasure: () => Promise<void>;
+
+  /** The lyrics inside a song: LRC text ("[00:12.34]line") if they're timed, "" if it has none. */
+  getLyrics: (songId: string) => Promise<string>;
+  /** Looks up lyrics online and writes them into the files (with a backup, like saveSong). MP3 only. */
+  findLyrics: (songIds: string[]) => Promise<LyricsRun>;
+  onLyricsProgress: (listener: (progress: LyricsProgress) => void) => () => void;
+  cancelLyrics: () => Promise<void>;
 };
 
 /** `song` is the one just saved; null at the start and when it failed. */
@@ -69,6 +76,22 @@ export type MeasureProgress = { done: number; total: number; song: SongInfo | nu
 
 export type MeasureRun =
   | { ok: true; measured: number; failed: { songId: string; error: string }[]; cancelled: boolean }
+  | { ok: false; error: string };
+
+/** `song` is the one just saved; null at the start and when nothing was saved. */
+export type LyricsProgress = { done: number; total: number; song: SongInfo | null };
+
+export type LyricsRun =
+  | {
+      ok: true;
+      synced: number;
+      plain: number;
+      instrumental: number;
+      /** Ids of the songs the service has no lyrics for. */
+      notFound: string[];
+      failed: { songId: string; error: string }[];
+      cancelled: boolean;
+    }
   | { ok: false; error: string };
 
 /** One song from Claude's reply to the "Ask Claude" message. */
@@ -152,6 +175,8 @@ export type SongEdit = {
   year: number | null;
   compilation: boolean;
   cover: CoverEdit;
+  /** Plain or LRC text; empty removes the lyrics, undefined leaves them as they are. */
+  lyrics?: string;
   /**
    * Only from an identified suggestion: the MusicBrainz ids to write. When the release
    * changes, the old release's barcode, catalog number and label are removed.
@@ -225,6 +250,8 @@ export type SongInfo = {
   hasCover: boolean;
   /** Has the ReplayGain tags that the phone's "Even volume" reads. */
   loudnessMeasured: boolean;
+  /** "synced" lyrics have a time for each line. */
+  lyrics: 'none' | 'plain' | 'synced';
 
   problems: SongProblem[];
   /** Other songs with exactly the same audio (only set when "duplicate" is a problem). */

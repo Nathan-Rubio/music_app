@@ -837,3 +837,124 @@ h1 {
 .suggestions .col-match .badge {
   white-space: nowrap;
 }
+
+/* Play button over the cover in the song list. */
+.songs td.col-cover {
+  position: relative;
+}
+
+.row-play {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.row-play:hover {
+  background: rgba(0, 0, 0, 0.7);
+  color: var(--accent);
+}
+
+.songs tr.current .cell-main,
+.songs tr.current .row-play {
+  color: var(--accent);
+}
+
+/* The player at the bottom. Sticks to the scrolling area's bottom edge, past its padding. */
+.player {
+  position: sticky;
+  bottom: -28px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px -36px -28px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.player .cover {
+  flex: none;
+}
+
+.player-song {
+  width: 200px;
+  min-width: 90px;
+  white-space: nowrap;
+}
+
+.player-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.play-button {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--background);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.player-time {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.player input[type='range'] {
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.player-seek {
+  flex: 1;
+}
+
+.player-volume {
+  width: 80px;
+}
+
+.lyrics-text {
+  width: 100%;
+  min-height: 160px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lyrics-text:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.lyrics-stop {
+  margin-top: 12px;
+}
+
+.missing-list .lyrics-missing {
+  grid-template-columns: minmax(0, 1fr) auto;
+}

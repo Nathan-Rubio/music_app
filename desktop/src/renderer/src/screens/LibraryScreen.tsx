@@ -10,7 +10,10 @@ import type {
 } from '../../../shared/api';
 import { EvenVolumePanel } from './EvenVolumePanel';
 import { IdentifyPanel } from './IdentifyPanel';
+import { LyricsPanel } from './LyricsPanel';
+import { PlayerBar } from './PlayerBar';
 import { SongEditor } from './SongEditor';
+import { coverUrl, usePlayer } from '../usePlayer';
 
 /** Short labels for the problem badges, in the order they're shown. */
 const PROBLEM_LABELS: Record<SongProblem, string> = {
@@ -91,6 +94,8 @@ function compareSongs(sort: SortKey): (a: SongInfo, b: SongInfo) => number {
   }
 }
 
+const NO_SONGS: SongInfo[] = [];
+
 export function LibraryScreen() {
   const [folder, setFolder] = useState<MusicFolderState | null>(null);
   const [scan, setScan] = useState<LibraryScan | null>(null);
@@ -103,6 +108,7 @@ export function LibraryScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [identifyOpen, setIdentifyOpen] = useState(false);
   const [evenVolumeOpen, setEvenVolumeOpen] = useState(false);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
   /** Results of the last Identify run, kept while the panel is closed. */
   const [identified, setIdentified] = useState<Identification[]>([]);
 
@@ -137,13 +143,15 @@ export function LibraryScreen() {
     );
   }, []);
   const closeEditor = useCallback(() => setEditingId(null), []);
-  const editFromIdentify = useCallback((songId: string) => {
+  const editFromPanel = useCallback((songId: string) => {
     setIdentifyOpen(false);
+    setLyricsOpen(false);
     setEditingId(songId);
   }, []);
   const editing = editingId ? scan?.songs.find((s) => s.id === editingId) ?? null : null;
 
-  const songs = scan?.songs ?? [];
+  const songs = scan?.songs ?? NO_SONGS;
+  const player = usePlayer(songs);
   const counts = useMemo(
     () => Object.fromEntries(FILTERS.map((f) => [f.id, songs.filter(f.matches).length])) as Record<Filter, number>,
     [songs],
@@ -262,6 +270,9 @@ export function LibraryScreen() {
               <button className="button" onClick={() => setEvenVolumeOpen(true)} title="Measure how loud each song is, for Even volume on the phone">
                 Even volume…
               </button>
+              <button className="button" onClick={() => setLyricsOpen(true)} title="Find lyrics and save them inside the songs, for the phone">
+                Lyrics…
+              </button>
               <input
                 className="search"
                 type="search"
@@ -298,7 +309,14 @@ export function LibraryScreen() {
               </thead>
               <tbody>
                 {visible.map((song) => (
-                  <SongRow key={song.id} song={song} onOpen={() => setEditingId(song.id)} />
+                  <SongRow
+                    key={song.id}
+                    song={song}
+                    current={player.song?.id === song.id}
+                    playing={player.song?.id === song.id && player.playing}
+                    onPlay={() => player.toggle(song, visible)}
+                    onOpen={() => setEditingId(song.id)}
+                  />
                 ))}
               </tbody>
             </table>
@@ -306,9 +324,13 @@ export function LibraryScreen() {
         </>
       )}
 
+      <PlayerBar player={player} />
       {editing && <SongEditor song={editing} onClose={closeEditor} onSaved={onSaved} />}
       {evenVolumeOpen && scan && (
         <EvenVolumePanel songs={scan.songs} onSaved={onSaved} onClose={() => setEvenVolumeOpen(false)} />
+      )}
+      {lyricsOpen && scan && (
+        <LyricsPanel songs={scan.songs} onSaved={onSaved} onEdit={editFromPanel} onClose={() => setLyricsOpen(false)} />
       )}
       {identifyOpen && scan && (
         <IdentifyPanel
@@ -317,7 +339,7 @@ export function LibraryScreen() {
           results={identified}
           onResults={setIdentified}
           onSaved={onSaved}
-          onEdit={editFromIdentify}
+          onEdit={editFromPanel}
           onClose={() => setIdentifyOpen(false)}
         />
       )}
@@ -325,22 +347,47 @@ export function LibraryScreen() {
   );
 }
 
-function SongRow({ song, onOpen }: { song: SongInfo; onOpen: () => void }) {
+function SongRow({
+  song,
+  current,
+  playing,
+  onPlay,
+  onOpen,
+}: {
+  song: SongInfo;
+  /** This song is in the player, playing or paused. */
+  current: boolean;
+  playing: boolean;
+  onPlay: () => void;
+  onOpen: () => void;
+}) {
   const duplicateNames = song.duplicateIds.join('\n');
 
   return (
-    <tr className="clickable" onClick={onOpen} title="Click to edit">
+    <tr className={current ? 'clickable current' : 'clickable'} onClick={onOpen} title="Click to edit">
       <td className="col-cover">
         {song.hasCover ? (
           <img
             className="cover"
-            // The file's change time in the address makes the app fetch a fresh cover after the file changes.
-            src={`cover://song/${encodeURIComponent(song.id)}?v=${Math.round(song.modifiedMs)}`}
+            src={coverUrl(song)}
             alt=""
             loading="lazy"
           />
         ) : (
           <div className="cover placeholder">♪</div>
+        )}
+        {!song.problems.includes('unreadable') && (
+          <button
+            className="row-play"
+            onClick={(e) => {
+              e.stopPropagation(); // Clicking the rest of the row opens the editor.
+              onPlay();
+            }}
+            aria-label={`${playing ? 'Pause' : 'Play'} ${song.title ?? song.fileName}`}
+            title={playing ? 'Pause' : 'Play'}
+          >
+            {playing ? '⏸\uFE0E' : '▶\uFE0E'}
+          </button>
         )}
       </td>
       <td>
