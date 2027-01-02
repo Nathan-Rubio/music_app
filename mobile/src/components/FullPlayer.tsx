@@ -15,6 +15,9 @@ import { EffectsSheet } from './EffectsSheet';
 import { PulsingRing } from './Ring';
 import { SeekBar } from './SeekBar';
 import { eqActive } from '../equalizer';
+import type { Track } from '../library';
+import { readLyrics, type Lyrics } from '../lyrics';
+import { LyricsSheet } from './LyricsSheet';
 import { OptionsSheet, type SheetOption } from './Sheet';
 import { toast, useTrackMenu } from './TrackMenu';
 
@@ -146,6 +149,9 @@ function FullPlayerContent({
                 </Text>
               ) : null}
             </View>
+            {currentTrack ? (
+              <LyricsButton track={currentTrack} currentTime={status.currentTime} playing={status.playing} onSeek={seekTo} />
+            ) : null}
             <Pressable onPress={onHeart} hitSlop={12} style={styles.heartButton} disabled={!currentTrack}>
               <Text style={[styles.heart, favorite && { color: colors.accent }]}>{favorite ? '♥' : '♡'}</Text>
             </Pressable>
@@ -185,6 +191,49 @@ function FullPlayerContent({
 
       {menu.element}
     </View>
+  );
+}
+
+/** Only there when the song has lyrics saved in its file. */
+function LyricsButton({
+  track,
+  currentTime,
+  playing,
+  onSeek,
+}: {
+  track: Track;
+  currentTime: number;
+  playing: boolean;
+  onSeek: (seconds: number) => void;
+}) {
+  const { effects } = useEffects();
+  const [lyrics, setLyrics] = useState<Lyrics | null>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      setLyrics(readLyrics(track.uri));
+    } catch (e) {
+      console.warn('Failed to read lyrics', e);
+      setLyrics(null);
+    }
+  }, [track]);
+
+  return (
+    <>
+      {lyrics ? <ModeButton label="Lyrics" active={false} onPress={() => setOpen(true)} /> : null}
+      {open ? (
+        <LyricsSheet
+          track={track}
+          lyrics={lyrics}
+          currentTime={currentTime}
+          playing={playing}
+          speed={effects.speed}
+          onSeek={onSeek}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }
 
