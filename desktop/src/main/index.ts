@@ -6,6 +6,8 @@ import type {
   Identification,
   IdentifyProgress,
   IdentifyRun,
+  LyricsProgress,
+  LyricsRun,
   MeasureProgress,
   MeasureRun,
   MusicFolderState,
@@ -14,19 +16,22 @@ import type {
   SongInfo,
   Suggestion,
 } from '../shared/api';
-import { hasBackup, restoreSong, saveLoudness, saveSong } from './editor';
+import { serveAudio } from './audio';
+import { hasBackup, restoreSong, saveLoudness, saveLyrics, saveSong } from './editor';
 import { BadKeyError, fetchCover, findFpcalc, identifyFile, releaseGroupOf } from './identify';
-import { readCover, scanLibrary } from './library';
+import { readCover, readLyrics, scanLibrary } from './library';
 import { measureAll } from './loudnessPool';
+import { findLyrics } from './lyrics';
 import { loadSettings, saveSettings } from './settings';
 
 /**
  * Covers are shown in the UI through a small private address, cover://song/<song id>,
- * instead of sending every image through the bridge at once. Must be declared before
- * the app is ready.
+ * instead of sending every image through the bridge at once. The player gets its sound
+ * the same way, from song://play/<song id>. Must be declared before the app is ready.
  */
 protocol.registerSchemesAsPrivileged([
   { scheme: 'cover', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: 'song', privileges: { standard: true, secure: true, stream: true } },
 ]);
 
 /**
@@ -46,6 +51,10 @@ let identifyCancelled = false;
 let identifying = false;
 let measureCancelled = false;
 let measuring = false;
+let lyricsCancelled = false;
+let findingLyrics = false;
+/** How many songs are looked up at the same time. Few, to be polite to a free service. */
+const LYRICS_LOOKUPS = 3;
 
 /** Any image as a JPEG of at most 800 px, the same as covers chosen in the editor. */
 function toCoverJpeg(data: Uint8Array): Uint8Array | null {
@@ -135,6 +144,13 @@ app.whenReady().then(() => {
     return new Response(new Uint8Array(cover.data), {
       headers: { 'content-type': cover.mimeType, 'cache-control': 'max-age=3600' },
     });
+  });
+
+  protocol.handle('song', async (request) => {
+    const url = new URL(request.url);
+    const path = knownSongs.get(decodeURIComponent(url.pathname.slice(1)));
+    if (!path) return new Response(null, { status: 404 });
+    return serveAudio(path, url.href, request.headers.get('range'));
   });
 
   // Answers to requests from the UI (see src/preload/index.ts).
@@ -391,6 +407,68 @@ app.whenReady().then(() => {
       return { ok: false, error: (error as Error).message };
     } finally {
       measuring = false;
+    }
+  });
+
+  ipcMain.handle('lyrics:get', async (_event, songId: string) => {
+    const path = knownSongs.get(songId);
+    return path ? readLyrics(path).catch(() => '') : '';
+  });
+
+  ipcMain.handle('lyrics:cancel', () => {
+    lyricsCancelled = true;
+  });
+
+  ipcMain.handle('lyrics:run', async (event, songIds: string[]): Promise<LyricsRun> => {
+    const root = scannedFolder;
+    if (!root || findingLyrics) return { ok: false, error: 'Wait for the scan (or the lyrics search) to finish.' };
+    findingLyrics = true;
+    lyricsCancelled = false;
+    const ids = songIds.filter((id) => songInfo.has(id));
+    const run = { synced: 0, plain: 0, instrumental: 0, notFound: [] as string[], failed: [] as { songId: string; error: string }[] };
+    let next = 0;
+    let done = 0;
+    const send = (song: SongInfo | null) => {
+      const progress: LyricsProgress = { done, total: ids.length, song };
+      if (!event.sender.isDestroyed()) event.sender.send('lyrics:progress', progress);
+    };
+    const lookUp = async (songId: string): Promise<SongInfo | null> => {
+      const { title, artist, durationSec } = songInfo.get(songId)!;
+      if (!title || !artist) {
+        run.failed.push({ songId, error: 'Needs a title and an artist first.' });
+        return null;
+      }
+      const found = await findLyrics({ title, artist, durationSec });
+      if (!found) run.notFound.push(songId);
+      else if (found.kind === 'instrumental') run.instrumental++;
+      else {
+        const result = await saveLyrics(root, backupFolder(), songInfo.get(songId)!, found.text);
+        if (!result.ok) throw new Error(result.error);
+        songInfo.set(songId, result.song);
+        run[found.kind]++;
+        return result.song;
+      }
+      return null;
+    };
+    const worker = async () => {
+      while (next < ids.length && !lyricsCancelled && !event.sender.isDestroyed()) {
+        const songId = ids[next++];
+        let saved: SongInfo | null = null;
+        try {
+          saved = await lookUp(songId);
+        } catch (error) {
+          run.failed.push({ songId, error: (error as Error).message });
+        }
+        done++;
+        send(saved);
+      }
+    };
+    try {
+      send(null);
+      await Promise.all(Array.from({ length: LYRICS_LOOKUPS }, worker));
+      return { ok: true, ...run, cancelled: done < ids.length };
+    } finally {
+      findingLyrics = false;
     }
   });
 

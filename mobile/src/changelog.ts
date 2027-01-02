@@ -4,6 +4,14 @@
  */
 export const CHANGELOG: { title: string; notes: string[] }[] = [
   {
+    title: 'Lyrics',
+    notes: [
+      'Songs with lyrics have a "Lyrics" button in the full-screen player',
+      'Most follow the music line by line: tap a line to jump to it',
+      'Lyrics come from the desktop app, inside the songs, so they work offline',
+    ],
+  },
+  {
     title: 'Sound effects & new look',
     notes: [
       'Change the speed, reverb and bass of your music: tap "Effects" in the full-screen player',

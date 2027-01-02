@@ -95,6 +95,9 @@ export function SongEditor({ song, onClose, onSaved }: Props) {
   const [form, setForm] = useState<Form>(() => formFrom(song));
   const [cover, setCover] = useState<CoverEdit>({ kind: 'keep' });
   const [newCover, setNewCover] = useState<{ url: string; width: number; height: number } | null>(null);
+  /** The lyrics in the file, null while loading, and as they are in the text box. */
+  const [savedLyrics, setSavedLyrics] = useState<string | null>(null);
+  const [lyrics, setLyrics] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -109,6 +112,17 @@ export function SongEditor({ song, onClose, onSaved }: Props) {
     setNewCover(null);
     setError(null);
     window.api.hasBackup(song.id).then(setBackup);
+    setSavedLyrics(null);
+    setLyrics('');
+    let current = true;
+    window.api.getLyrics(song.id).then((text) => {
+      if (!current) return;
+      setSavedLyrics(text);
+      setLyrics(text);
+    });
+    return () => {
+      current = false;
+    };
   }, [song]);
 
   // "Saved." belongs to the song it was shown for.
@@ -128,7 +142,8 @@ export function SongEditor({ song, onClose, onSaved }: Props) {
     setForm((f) => ({ ...f, [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
 
   const original = formFrom(song);
-  const dirty = cover.kind !== 'keep' || (Object.keys(form) as (keyof Form)[]).some((k) => form[k] !== original[k]);
+  const lyricsChanged = savedLyrics !== null && lyrics.trim() !== savedLyrics;
+  const dirty = lyricsChanged || cover.kind !== 'keep' || (Object.keys(form) as (keyof Form)[]).some((k) => form[k] !== original[k]);
 
   async function applyImage(blob: Blob | null | undefined) {
     if (!blob) return;
@@ -182,6 +197,7 @@ export function SongEditor({ song, onClose, onSaved }: Props) {
         year: parseNumber(form.year, 'Year', 1000, 2999),
         compilation: form.compilation,
         cover,
+        lyrics: lyricsChanged ? lyrics : undefined,
       };
     } catch (e) {
       setError((e as Error).message);
@@ -333,6 +349,17 @@ export function SongEditor({ song, onClose, onSaved }: Props) {
                 Part of a compilation
                 <span className="muted small"> · groups the song under "Various Artists" on the phone</span>
               </span>
+            </label>
+            <label className="field wide">
+              <span>Lyrics{song.lyrics === 'synced' && ' · the times in [ ] make them follow the music'}</span>
+              <textarea
+                className="lyrics-text"
+                value={lyrics}
+                onChange={(e) => setLyrics(e.target.value)}
+                disabled={savedLyrics === null}
+                placeholder="None yet. Paste them here, or use Lyrics… above the song list."
+                spellCheck={false}
+              />
             </label>
           </div>
         </div>

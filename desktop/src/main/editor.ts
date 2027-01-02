@@ -103,6 +103,8 @@ async function buildPatch(path: string, edit: SongEdit): Promise<TagPatch> {
     }
   }
 
+  if (edit.lyrics !== undefined) patch.lyrics = text(edit.lyrics.replace(/\r\n?/g, '\n'));
+
   if (edit.cover.kind === 'remove' && (common.picture?.length ?? 0) > 0) {
     patch.picture = null;
   } else if (edit.cover.kind === 'set') {
@@ -152,6 +154,23 @@ export async function saveLoudness(
       replayGainTrackGain: `${loudness.gainDb.toFixed(2)} dB`,
       replayGainTrackPeak: loudness.peak.toFixed(6),
     });
+    return { ok: true, changed: true, song: await reread(root, path, previous) };
+  } catch (error) {
+    return { ok: false, error: describeError(error) };
+  }
+}
+
+/** Writes lyrics (plain or LRC text) into a song, in the standard lyrics tag that the phone app reads. */
+export async function saveLyrics(
+  root: string,
+  backupRoot: string,
+  previous: SongInfo,
+  lyrics: string,
+): Promise<SaveResult> {
+  const path = join(root, ...previous.id.split('/'));
+  try {
+    await backUpOnce(path, backupPathFor(backupRoot, previous.id));
+    await updateFile(path, { lyrics });
     return { ok: true, changed: true, song: await reread(root, path, previous) };
   } catch (error) {
     return { ok: false, error: describeError(error) };

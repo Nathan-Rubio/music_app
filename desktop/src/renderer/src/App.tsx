@@ -42,9 +42,11 @@ export function App() {
 
       <main className="content">
         <h1>{SECTIONS.find((s) => s.id === section)?.label}</h1>
-        {section === 'library' ? (
+        {/* Stays loaded while another section is open, so the music keeps playing. */}
+        <div hidden={section !== 'library'}>
           <LibraryScreen />
-        ) : (
+        </div>
+        {section !== 'library' && (
           <div className="empty">
             <p className="empty-title">Nothing here yet</p>
             <p className="muted">This section is coming in a later step.</p>

@@ -51,6 +51,11 @@ expo-audio has no way to add audio processing, so `patches/expo-audio+*.patch` a
 patch is used. When upgrading expo-audio, check that the patch still applies and that the media3
 version in `modules/audio-effects/android/build.gradle` matches expo-audio's.
 
+### Lyrics
+
+`src/lyrics.ts` reads the lyrics tag (ID3 `USLT`, plain or LRC text) from the MP3 itself when a song is shown in the
+player. The desktop app's **Lyrics…** button puts them there. It's JavaScript only, so changes can go out with `eas update`.
+
 ## Develop locally (needs Android Studio + a phone with USB debugging)
 
 ```bash
